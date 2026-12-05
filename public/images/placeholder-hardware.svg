@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300" fill="none">
+  <rect width="400" height="300" fill="#F1F5F9"/>
+  <rect x="24" y="24" width="352" height="252" rx="16" fill="#E2E8F0"/>
+  <g transform="translate(140, 90)" stroke="#0F3D73" stroke-width="6" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M105 22a28 28 0 0 1-39 39L20 107a11 11 0 0 1-16-16l46-46a28 28 0 0 1 39-39L72 23l16 16 17-17z" fill="#DBEAFE"/>
+    <path d="M25 20l75 75" stroke="#F97316" stroke-width="6"/>
+  </g>
+  <text x="200" y="245" text-anchor="middle" fill="#475569" font-family="sans-serif" font-size="14" font-weight="600">HARDWARE PRODUCT</text>
+</svg>
