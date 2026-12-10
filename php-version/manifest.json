@@ -1,0 +1,8 @@
+{
+  "name": "Agrawal Traders POS & Inventory",
+  "short_name": "Agrawal POS",
+  "start_url": "admin/pos.php",
+  "display": "standalone",
+  "background_color": "#f8fafc",
+  "theme_color": "#0f3d73"
+}

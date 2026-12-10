@@ -1,31 +1,40 @@
-# Agrawal Traders — Hardware & Sanitaryware Website
+# Agrawal Traders — POS, Inventory, Quotations & Rewards (Temporary README)
 
-A mobile-first, production-ready website for **Agrawal Traders** built with **Next.js 15 (App Router)**, **TypeScript**, **Tailwind CSS**, and **Supabase** (plus a standalone **PHP 8+ & MySQL** version in `php-version/`).
+> **Temporary README.** Work in progress; this file will be replaced with full documentation later.
 
-## 1. Local Setup (Next.js)
-1. Install dependencies:
-   ```bash
-   npm install
-   ```
-2. Copy `.env.example` to `.env.local` and fill in your Supabase keys:
-   ```bash
-   cp .env.example .env.local
-   ```
-3. Edit `config/shop.ts` with your shop address, phone, WhatsApp number, timings, and GSTIN.
-4. Run the development server:
-   ```bash
-   npm run dev
-   ```
-   Open `http://localhost:3000`.
+Web application for a hardware & sanitaryware shop.
 
-## 2. Supabase Setup
-1. Create a new project at [supabase.com](https://supabase.com).
-2. Open the **SQL Editor** and run `supabase/schema.sql`.
-3. Run `supabase/seed.sql` to populate 6 main departments, nested sub-categories, 19 brands, units, attributes, and 62 sample products.
-4. Create an admin user in **Authentication → Users**, then insert their `id` and `email` into `public.admin_users`.
+**Stack:** Next.js 15 (App Router) · TypeScript · Tailwind CSS · Prisma · PostgreSQL · NextAuth (credentials) · Recharts
 
-## 3. Vercel Deployment
-1. Push this repository to GitHub/GitLab.
-2. Import the project in [vercel.com](https://vercel.com).
-3. Add environment variables (`NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `NEXT_PUBLIC_SITE_URL`).
-4. Click **Deploy**.
+## Modules
+- Login with roles: ADMIN, CASHIER, CUSTOMER
+- Products, categories, brands, suppliers
+- Stock ledger (cancel-only, never deleted)
+- POS billing with GST invoices (A4 / 80mm), void with stock restore
+- Quotations (single or brand-split, revisions, convert to bill)
+- Customers: REGULAR (rewards), OTHER, DEALER (trade discount)
+- Rewards: receipt upload, admin review, points redeem/earn/expire
+- Reports with CSV export, audit log, `/api/health`
+
+## Run locally
+```bash
+cp .env.example .env        # then edit DATABASE_URL, NEXTAUTH_SECRET
+npm install
+npx prisma migrate deploy
+npx prisma db seed
+npm run dev
+```
+
+No local PostgreSQL? `npm run db:local` starts an embedded one (PGlite) on port 5432.
+
+Demo logins (development seed only):
+- Admin: `admin@shop.com` / `admin123`
+- Cashier: `cashier@shop.com` / `cashier123`
+- Customer: `customer@shop.com` / `customer123`
+
+## Environment variables
+`DATABASE_URL`, `NEXTAUTH_SECRET`, `NEXTAUTH_URL`, `CRON_SECRET` (see `.env.example`).
+
+## Deployment notes
+- **Vercel:** requires a hosted PostgreSQL `DATABASE_URL`. Uploaded receipts/images are written to the local disk, which is read-only/ephemeral on Vercel, so uploads will not persist there.
+- **Ubuntu VPS (recommended for production):** see `DEPLOY.md`.

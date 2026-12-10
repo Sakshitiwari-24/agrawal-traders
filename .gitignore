@@ -18,3 +18,7 @@ npm-debug.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+.vercel
+/private_uploads/
+/.pgdata/

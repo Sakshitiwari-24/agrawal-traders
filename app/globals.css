@@ -16,3 +16,9 @@
     @apply font-heading tracking-tight;
   }
 }
+
+@media print {
+  body {
+    background: white !important;
+  }
+}

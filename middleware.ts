@@ -1,69 +1,73 @@
-import { createServerClient, type CookieOptions } from "@supabase/ssr";
+import { getToken } from "next-auth/jwt";
 import { NextResponse, type NextRequest } from "next/server";
+
+const isSecureCookie =
+  process.env.SECURE_COOKIES === "true" ||
+  (process.env.NEXTAUTH_URL ?? "").startsWith("https://");
 
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
-  if (!pathname.startsWith("/admin") || pathname === "/admin/login") {
+  if (pathname.startsWith("/api/auth")) {
     return NextResponse.next();
   }
 
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  const token = await getToken({
+    req: request,
+    secret: process.env.NEXTAUTH_SECRET,
+    secureCookie: isSecureCookie,
+  });
 
-  if (!url || !key || url.includes("your-project-id")) {
-    // Allow Demo Mode admin preview when Supabase env vars are not yet configured
+  if (pathname === "/change-password") {
+    if (!token) {
+      return NextResponse.redirect(new URL("/login", request.url));
+    }
     return NextResponse.next();
   }
 
-  let response = NextResponse.next({
-    request: {
-      headers: request.headers,
-    },
-  });
-
-  const supabase = createServerClient(url, key, {
-    cookies: {
-      getAll() {
-        return request.cookies.getAll();
-      },
-      setAll(cookiesToSet: { name: string; value: string; options: CookieOptions }[]) {
-        cookiesToSet.forEach(({ name, value }) =>
-          request.cookies.set(name, value)
-        );
-        response = NextResponse.next({
-          request: {
-            headers: request.headers,
-          },
-        });
-        cookiesToSet.forEach(({ name, value, options }) =>
-          response.cookies.set(name, value, options)
-        );
-      },
-    },
-  });
-
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-
-  if (!user) {
-    return NextResponse.redirect(new URL("/admin/login", request.url));
+  if (token?.mustChangePassword) {
+    return NextResponse.redirect(new URL("/change-password", request.url));
   }
 
-  const { data: adminRecord } = await supabase
-    .from("admin_users")
-    .select("id")
-    .eq("id", user.id)
-    .maybeSingle();
-
-  if (!adminRecord) {
-    return NextResponse.redirect(new URL("/admin/login?error=unauthorized", request.url));
+  if (pathname === "/login") {
+    if (token) {
+      const target =
+        token.role === "ADMIN" || token.role === "CASHIER"
+          ? "/admin"
+          : "/customer";
+      return NextResponse.redirect(new URL(target, request.url));
+    }
+    return NextResponse.next();
   }
 
-  return response;
+  if (pathname.startsWith("/admin")) {
+    if (!token) {
+      return NextResponse.redirect(new URL("/login", request.url));
+    }
+    if (token.role !== "ADMIN" && token.role !== "CASHIER") {
+      return NextResponse.redirect(new URL("/customer", request.url));
+    }
+    if (
+      token.role === "CASHIER" &&
+      pathname !== "/admin" &&
+      pathname !== "/admin/pos" &&
+      pathname !== "/admin/billing" &&
+      pathname !== "/admin/billing/history" &&
+      pathname !== "/admin/invoices"
+    ) {
+      return NextResponse.redirect(new URL("/admin", request.url));
+    }
+  }
+
+  if (pathname.startsWith("/customer")) {
+    if (!token) {
+      return NextResponse.redirect(new URL("/login", request.url));
+    }
+  }
+
+  return NextResponse.next();
 }
 
 export const config = {
-  matcher: ["/admin/:path*"],
+  matcher: ["/admin/:path*", "/customer/:path*", "/login", "/change-password"],
 };

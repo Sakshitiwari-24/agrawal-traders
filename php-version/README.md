@@ -1,23 +1,21 @@
-# Agrawal Traders — PHP + MySQL Version
+# Agrawal Traders — Catalogue, Billing & Inventory System (PHP + MySQL)
 
-This folder contains a standalone, zero-dependency **PHP 8+ & MySQL** version of the Agrawal Traders website so you can host it on **XAMPP**, **cPanel**, **Hostinger**, or any standard LAMP/LEMP server with full MySQL database persistence.
+A complete, Hostinger-ready **Hardware & Sanitaryware Store** platform featuring:
+- **Public View-Only Catalogue** (`index.php`, `catalogue.php`, `product.php`, `tile-calculator.php`, `enquiry-cart.php`, `contact.php`)
+- **Role-Based Auth** (`admin/login.php`, `admin/users.php` — `owner` full access vs `staff` POS cashier)
+- **Inventory & Stock Ledger** (`admin/items.php`, `admin/stock_ledger.php`)
+- **POS Billing, A4 & 80mm Thermal Invoices, Returns** (`admin/pos.php`, `admin/invoice_print.php`, `admin/invoices.php`)
+- **Customers (Udhaar) & Suppliers (Purchases)** (`admin/customers.php`, `admin/suppliers.php`)
+- **Owner Dashboard & Exportable Reports** (`admin/index.php`, `admin/reports.php`)
+- **Settings & 1-Click SQL Backup** (`admin/settings.php`)
 
-## Setup Instructions
+## Quick Local Setup (XAMPP)
+1. Copy `php-version/` into `C:\xampp\htdocs\agrawal-traders\`.
+2. Copy `.env.example` to `.env` and configure `DB_HOST`, `DB_NAME`, `DB_USER`, `DB_PASS`.
+3. Open **phpMyAdmin** and import:
+   - `database/mysql_schema_and_seed.sql`
+   - `database/migrations_billing_inventory.sql`
+4. Open `http://localhost/agrawal-traders/` (Public Store) or `http://localhost/agrawal-traders/admin/login.php` (Admin/POS).
 
-1. **Import the MySQL Database**:
-   - Open **phpMyAdmin** (or MySQL CLI).
-   - Import `database/mysql_schema_and_seed.sql`.
-   - This creates the `agrawal_traders` database, all tables (`categories`, `brands`, `brand_categories`, `units`, `products`, `product_variants`, `enquiries`, `enquiry_items`, `admin_users`), and seeds sample products & categories.
-
-2. **Configure Database & Shop Details**:
-   - Open `config/config.php`.
-   - Update `SHOP_ADDRESS`, `SHOP_PHONE`, `SHOP_WHATSAPP`, `SHOP_GST`, and your MySQL credentials (`DB_HOST`, `DB_NAME`, `DB_USER`, `DB_PASS`).
-
-3. **Run Locally (XAMPP) or Upload to Hosting**:
-   - Copy the entire `php-version/` folder into `C:\xampp\htdocs\agrawal-traders\` (or `public_html/` on cPanel).
-   - Visit `http://localhost/agrawal-traders/` in your browser.
-
-4. **Admin Panel Login**:
-   - Visit `/admin/login.php`
-   - Default email: `admin@agrawaltraders.com`
-   - Default password: `password` *(change this in `admin_users` after first login!)*
+## Hostinger Deployment
+See [HOSTINGER_DEPLOY.md](HOSTINGER_DEPLOY.md) for step-by-step instructions on MySQL, `.env`, SSL, and cron backups.

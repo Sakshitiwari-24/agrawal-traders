@@ -1,0 +1,218 @@
+import { NextResponse } from "next/server";
+import { getServerSession } from "next-auth";
+import { authOptions } from "@/lib/auth";
+import { logAudit } from "@/lib/audit";
+import { serializeDecimals } from "@/lib/decimal";
+import { prisma } from "@/lib/prisma";
+import {
+  checkReceiptDuplicate,
+  getOrCreateRewardSettings,
+  resolveCustomerForUser,
+  validateAndSaveReceiptFile,
+} from "@/lib/rewards-server";
+
+export async function GET(request: Request) {
+  const session = await getServerSession(authOptions);
+  if (!session?.user) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  const { searchParams } = new URL(request.url);
+  const status = searchParams.get("status")?.toUpperCase() || "";
+  const customerIdParam = searchParams.get("customerId")?.trim() || "";
+
+  if (session.user.role === "ADMIN") {
+    const where: Record<string, unknown> = {};
+    if (status && status !== "ALL") {
+      where.status = status;
+    }
+    if (customerIdParam) {
+      where.customerId = customerIdParam;
+    }
+
+    const [receipts, settings] = await Promise.all([
+      prisma.purchaseReceipt.findMany({
+        where,
+        include: {
+          customer: {
+            select: {
+              id: true,
+              name: true,
+              phone: true,
+              category: true,
+              rewardAccount: true,
+            },
+          },
+        },
+        orderBy: [{ createdAt: "desc" }],
+        take: 200,
+      }),
+      getOrCreateRewardSettings(),
+    ]);
+
+    return NextResponse.json({
+      receipts: serializeDecimals(receipts),
+      settings,
+    });
+  }
+
+  if (session.user.role === "CUSTOMER") {
+    const customer = await resolveCustomerForUser(session.user);
+    if (!customer || customer.category !== "REGULAR") {
+      return NextResponse.json(
+        { error: "Receipts are available for REGULAR customers only." },
+        { status: 403 }
+      );
+    }
+
+    const receipts = await prisma.purchaseReceipt.findMany({
+      where: { customerId: customer.id },
+      orderBy: { createdAt: "desc" },
+      take: 100,
+    });
+    return NextResponse.json({ receipts: serializeDecimals(receipts) });
+  }
+
+  return NextResponse.json({ error: "Unauthorized" }, { status: 403 });
+}
+
+export async function POST(request: Request) {
+  const session = await getServerSession(authOptions);
+  if (!session?.user) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  const isAdmin = session.user.role === "ADMIN";
+  const isCustomer = session.user.role === "CUSTOMER";
+  if (!isAdmin && !isCustomer) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 403 });
+  }
+
+  const formData = await request.formData().catch(() => null);
+  if (!formData) {
+    return NextResponse.json({ error: "Invalid multipart form" }, { status: 400 });
+  }
+
+  const file = formData.get("file");
+  const billNumber = String(formData.get("billNumber") || "").trim();
+  const purchaseDateRaw = String(formData.get("purchaseDate") || "").trim();
+  const claimedAmount = Number(formData.get("claimedAmount"));
+  const targetCustomerId = String(formData.get("customerId") || "").trim();
+
+  if (!(file instanceof File)) {
+    return NextResponse.json(
+      { error: "Receipt image or PDF file is required" },
+      { status: 400 }
+    );
+  }
+  if (billNumber.length < 2) {
+    return NextResponse.json(
+      { error: "Valid bill number is required" },
+      { status: 400 }
+    );
+  }
+  if (!purchaseDateRaw || Number.isNaN(Date.parse(purchaseDateRaw))) {
+    return NextResponse.json(
+      { error: "Valid purchase date is required" },
+      { status: 400 }
+    );
+  }
+  if (!Number.isFinite(claimedAmount) || claimedAmount <= 0) {
+    return NextResponse.json(
+      { error: "Claimed amount must be greater than zero" },
+      { status: 400 }
+    );
+  }
+
+  let customerId = "";
+  let customerName = "";
+
+  if (isAdmin) {
+    if (!targetCustomerId) {
+      return NextResponse.json(
+        { error: "customerId is required when admin uploads a receipt" },
+        { status: 400 }
+      );
+    }
+    const cust = await prisma.customer.findUnique({
+      where: { id: targetCustomerId },
+    });
+    if (!cust) {
+      return NextResponse.json({ error: "Customer not found" }, { status: 404 });
+    }
+    if (cust.category !== "REGULAR") {
+      return NextResponse.json(
+        { error: "Receipts can only be uploaded for REGULAR customers." },
+        { status: 400 }
+      );
+    }
+    customerId = cust.id;
+    customerName = cust.name;
+  } else {
+    const cust = await resolveCustomerForUser(session.user);
+    if (!cust || cust.category !== "REGULAR") {
+      return NextResponse.json(
+        { error: "Only REGULAR customers can upload receipts for rewards." },
+        { status: 403 }
+      );
+    }
+    customerId = cust.id;
+    customerName = cust.name;
+  }
+
+  let savedFile: { filePath: string; fileMimeType: string; fileHash: string };
+  try {
+    savedFile = await validateAndSaveReceiptFile(file);
+  } catch (err) {
+    return NextResponse.json(
+      { error: err instanceof Error ? err.message : "Invalid file" },
+      { status: 400 }
+    );
+  }
+
+  const duplicateReason = await checkReceiptDuplicate(
+    customerId,
+    billNumber,
+    claimedAmount,
+    savedFile.fileHash
+  );
+  if (duplicateReason) {
+    return NextResponse.json({ error: duplicateReason }, { status: 409 });
+  }
+
+  const created = await prisma.$transaction(async (tx) => {
+    const rec = await tx.purchaseReceipt.create({
+      data: {
+        customerId,
+        imageUrl: "",
+        filePath: savedFile.filePath,
+        fileMimeType: savedFile.fileMimeType,
+        fileHash: savedFile.fileHash,
+        billNumber,
+        purchaseDate: new Date(purchaseDateRaw),
+        claimedAmount: Math.round(claimedAmount * 100) / 100,
+        status: "PENDING",
+        uploadedByRole: isAdmin ? "ADMIN" : "CUSTOMER",
+        uploadedById: session.user.id,
+      },
+    });
+    return tx.purchaseReceipt.update({
+      where: { id: rec.id },
+      data: { imageUrl: `/api/rewards/receipts/${rec.id}/file` },
+    });
+  });
+
+  await logAudit({
+    userId: session.user.id,
+    userName: session.user.name || customerName,
+    action: "RECEIPT_UPLOAD",
+    entity: "PurchaseReceipt",
+    entityId: created.id,
+    details: `${isAdmin ? "Admin" : "Customer"} uploaded receipt #${billNumber} (₹${claimedAmount}) for ${customerName}`,
+  });
+
+  return NextResponse.json(
+    { receipt: serializeDecimals(created) },
+    { status: 201 }
+  );
+}
