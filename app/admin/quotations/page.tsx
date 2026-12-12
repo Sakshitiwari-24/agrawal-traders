@@ -92,6 +92,7 @@ function statusBadgeVariant(
 ): "default" | "success" | "warning" | "danger" | "info" {
   switch (status) {
     case "ACCEPTED":
+    case "CONVERTED":
       return "success";
     case "SENT":
       return "info";

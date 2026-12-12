@@ -67,6 +67,20 @@ export async function recomputeRewardAccount(
   return { pointsBalance, lifetimePoints };
 }
 
+export async function getLockedRedemptionPoints(
+  db: DbClient,
+  customerId: string
+): Promise<number> {
+  const agg = await db.rewardRedemption.aggregate({
+    where: {
+      customerId,
+      status: { in: ["PENDING", "APPROVED"] },
+    },
+    _sum: { points: true },
+  });
+  return Math.max(0, agg._sum.points ?? 0);
+}
+
 export async function recordRewardTransaction(
   db: DbClient,
   input: {
@@ -76,6 +90,7 @@ export async function recordRewardTransaction(
     reason: string;
     relatedReceiptId?: string | null;
     relatedSaleId?: string | null;
+    relatedRedemptionId?: string | null;
     expiresAt?: Date | null;
     createdById?: string | null;
     createdByName?: string | null;
@@ -89,6 +104,7 @@ export async function recordRewardTransaction(
       reason: input.reason,
       relatedReceiptId: input.relatedReceiptId ?? null,
       relatedSaleId: input.relatedSaleId ?? null,
+      relatedRedemptionId: input.relatedRedemptionId ?? null,
       expiresAt: input.expiresAt ?? null,
       createdById: input.createdById ?? null,
       createdByName: input.createdByName ?? null,

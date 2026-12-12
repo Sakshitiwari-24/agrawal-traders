@@ -20,6 +20,7 @@ export async function GET(request: Request) {
   if (to) createdAtFilter.lte = new Date(`${to}T23:59:59.999Z`);
 
   const saleWhere = {
+    deletedAt: null,
     status: { not: "VOID" },
     ...(from || to ? { createdAt: createdAtFilter } : {}),
   };

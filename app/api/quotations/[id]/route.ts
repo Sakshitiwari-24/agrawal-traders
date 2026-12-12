@@ -3,6 +3,7 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { logAudit } from "@/lib/audit";
 import { serializeDecimals, toNum } from "@/lib/decimal";
+import { createInvoiceTx } from "@/lib/invoice-service";
 import { prisma } from "@/lib/prisma";
 import { getStockMap } from "@/lib/stock";
 import {
@@ -123,12 +124,102 @@ export async function PATCH(
   const action = body.action;
 
   try {
+    if (action === "convert_to_sale") {
+      const paymentMode = String(body.paymentMode || "CASH");
+      const paidAmount = body.paidAmount;
+
+      const result = await prisma.$transaction(async (tx) => {
+        const quotation = await tx.quotation.findUniqueOrThrow({
+          where: { id },
+          include: { items: true },
+        });
+
+        if (quotation.status === "CONVERTED") {
+          throw new Error("Quotation has already been converted to a sale.");
+        }
+        if (quotation.status === "REJECTED") {
+          throw new Error("Cannot convert a REJECTED quotation.");
+        }
+        if (quotation.items.length === 0) {
+          throw new Error("Quotation has no items to convert.");
+        }
+
+        const existingSale = await tx.sale.findUnique({
+          where: { sourceQuotationId: quotation.id },
+          select: { id: true, invoiceNumber: true },
+        });
+        if (existingSale) {
+          throw new Error(
+            `Quotation already converted to invoice ${existingSale.invoiceNumber}.`
+          );
+        }
+
+        const sale = await createInvoiceTx(
+          tx,
+          {
+            customerId: quotation.customerId,
+            customerName: quotation.customerName,
+            customerPhone: quotation.customerPhone,
+            quotationId: quotation.id,
+            sourceQuotationId: quotation.id,
+            source: "QUOTATION",
+            notes: `Converted from quotation ${quotation.quotationNumber}`,
+            paymentMode,
+            paidAmount,
+            items: quotation.items.map((it) => {
+              const rem = Math.max(
+                0,
+                toNum(it.quantity) - toNum(it.billedQty)
+              );
+              const qtyToBill = rem > 0 ? rem : toNum(it.quantity);
+              return {
+                productId: it.productId,
+                quotationItemId: it.id,
+                quantity: qtyToBill,
+              };
+            }),
+          },
+          { id: session.user.id, name: session.user.name }
+        );
+
+        const updatedQuotation = await tx.quotation.update({
+          where: { id: quotation.id },
+          data: { status: "CONVERTED" },
+          include: { items: true },
+        });
+
+        return { quotation: updatedQuotation, sale };
+      });
+
+      await logAudit({
+        userId: session.user.id,
+        userName: session.user.name,
+        action: "QUOTATION_CONVERT",
+        entity: "Quotation",
+        entityId: id,
+        details: `Converted ${result.quotation.quotationNumber} into invoice ${result.sale.invoiceNumber}`,
+      });
+
+      return NextResponse.json(
+        {
+          quotation: serializeDecimals(result.quotation),
+          invoice: serializeDecimals(result.sale),
+        },
+        { status: 201 }
+      );
+    }
+
     if (action === "status") {
       const nextStatus = String(body.status || "");
       if (
-        !["DRAFT", "SENT", "ACCEPTED", "REJECTED", "PARTIALLY_BILLED"].includes(
-          nextStatus
-        )
+        ![
+          "DRAFT",
+          "SENT",
+          "ACCEPTED",
+          "REJECTED",
+          "PARTIALLY_BILLED",
+          "CONVERTED",
+        ].includes(nextStatus)
       ) {
         return NextResponse.json({ error: "Invalid status" }, { status: 400 });
       }

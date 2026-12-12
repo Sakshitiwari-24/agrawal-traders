@@ -2,13 +2,14 @@
 
 import React, { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ShoppingCart } from "lucide-react";
+import { CheckCircle2, ShoppingCart } from "lucide-react";
 import { useToast } from "@/components/providers/AppProviders";
 import {
   Badge,
   Button,
   Dialog,
   Input,
+  Select,
   Table,
   TableBody,
   TableCell,
@@ -53,6 +54,8 @@ export function ConvertToBillDialog({
   const { toast } = useToast();
   const [selected, setSelected] = useState<Record<string, boolean>>({});
   const [qtys, setQtys] = useState<Record<string, string>>({});
+  const [paymentMode, setPaymentMode] = useState("CASH");
+  const [convertingDirect, setConvertingDirect] = useState(false);
 
   useEffect(() => {
     if (!quotation) return;
@@ -124,6 +127,33 @@ export function ConvertToBillDialog({
 
     onClose();
     router.push(`/admin/billing?fromQuotation=${quotation.id}`);
+  };
+
+  const handleDirectConvert = async () => {
+    setConvertingDirect(true);
+    try {
+      const res = await fetch(`/api/quotations/${quotation.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "convert_to_sale",
+          paymentMode,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        toast(data.error || "Conversion failed", "error");
+        return;
+      }
+      toast(
+        `Converted to Invoice ${data.invoice?.invoiceNumber ?? ""} in Sales History!`,
+        "success"
+      );
+      onClose();
+      router.push("/admin/billing/history");
+    } finally {
+      setConvertingDirect(false);
+    }
   };
 
   return (
@@ -224,14 +254,44 @@ export function ConvertToBillDialog({
           </TableBody>
         </Table>
 
-        <div className="flex justify-end gap-2 pt-2">
-          <Button variant="outline" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button variant="accent" onClick={handleProceed}>
-            <ShoppingCart className="w-4 h-4" />
-            <span>Open in POS Billing</span>
-          </Button>
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-200">
+          <div className="flex items-center gap-2">
+            <span className="text-[11px] font-semibold text-slate-600">
+              Direct Sale Payment:
+            </span>
+            <Select
+              value={paymentMode}
+              onChange={(e) => setPaymentMode(e.target.value)}
+              className="w-28 h-8 text-xs"
+            >
+              <option value="CASH">Cash</option>
+              <option value="UPI">UPI</option>
+              <option value="CREDIT">Credit</option>
+            </Select>
+          </div>
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button variant="outline" onClick={onClose}>
+              Cancel
+            </Button>
+            <Button
+              variant="outline"
+              disabled={convertingDirect}
+              onClick={handleProceed}
+            >
+              <ShoppingCart className="w-4 h-4" />
+              <span>Partial in POS</span>
+            </Button>
+            <Button
+              variant="accent"
+              disabled={convertingDirect}
+              onClick={handleDirectConvert}
+            >
+              <CheckCircle2 className="w-4 h-4" />
+              <span>
+                {convertingDirect ? "Converting..." : "Convert Full to Sale"}
+              </span>
+            </Button>
+          </div>
         </div>
       </div>
     </Dialog>

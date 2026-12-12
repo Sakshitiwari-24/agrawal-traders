@@ -50,7 +50,7 @@ export default async function AdminDashboardPage() {
     redeemedMonthAgg,
   ] = await Promise.all([
       prisma.sale.findMany({
-        where: { status: { not: "VOID" } },
+        where: { deletedAt: null, status: { not: "VOID" } },
         include: { items: true },
         orderBy: { createdAt: "desc" },
       }),

@@ -414,7 +414,11 @@ export default function PosBillingPage() {
     setError("");
     setInfoMsg("");
 
-    const payload: QueuedBill["payload"] & { pointsToRedeem?: number } = {
+    const payload: QueuedBill["payload"] & {
+      pointsToRedeem?: number;
+      source?: string;
+    } = {
+      source: "POS",
       items: cart.map((c) => ({
         ...c,
         discount:
