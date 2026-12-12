@@ -1,10 +1,27 @@
-# Test Checklist — Agrawal Traders
+# Test Checklist — Agrawal Traders (Phase 2 Verified)
 
-- [ ] **Home Page (`/`)**: Hero carousel slides, 6 distinct department images, 12 brand strip links, Material Estimator, Location Map, Sticky WhatsApp button.
-- [ ] **Category Browsing (`/category/[slug]`)**: E.g. `/category/pipes-fittings` and `/category/floor-vitrified-tiles` show matching products and live filter counts.
-- [ ] **Brand Browsing (`/brand/[slug]` & `/brand/[slug]/[category-slug]`)**: E.g. `/brand/astral` and `/brand/astral/cpvc-pipes` filter accurately.
-- [ ] **Filters & Mobile Drawer (`/catalogue`)**: Sticky sidebar on desktop, bottom-sheet drawer on mobile, dynamic attribute filters (Material, Size, Finish, Trap, Capacity), In-Stock toggle, and search (`"Astral 25mm CPVC"`).
-- [ ] **Product Page (`/product/[slug]`)**: Variant selector, unit-aware quantity, Ask Price / WhatsApp prefilled button, embedded Tile Calculator on tile products, Related Products & Frequently Bought Together.
-- [ ] **Calculators (`/tile-calculator`)**: Feet/Metres toggle, tile boxes + adhesive + grout output, 1-click *Add Boxes to Enquiry Cart*, and Pipe Length Estimator.
-- [ ] **Enquiry Cart (`/enquiry-cart`) & Bulk BOQ (`/bulk-enquiry`)**: Multi-item cart, WhatsApp formatted list, DB quote submission, and Contractor BOQ form.
-- [ ] **Admin Panel (`/admin`)**: Dashboard stats, quick stock toggle, bulk edit, CSV/Excel import preview, category/brand/attribute manager, enquiry status & CSV export.
+## Navigation & Removed Modules (Tasks C & D)
+- [ ] **Sidebar Inventory:** Left sidebar shows a single **Inventory** entry (`/admin/inventory`); separate Products, Brands, and Categories sidebar links are gone.
+- [ ] **Legacy Redirects:** Visiting `/admin/products`, `/admin/brands`, `/admin/categories` redirects to `/admin/inventory?tab=...`.
+- [ ] **Inventory Tabs:** Switching between `Products`, `Brands`, and `Categories` updates `?tab=` in the URL; safe-delete blocks deleting a brand/category with products.
+- [ ] **Removed Modules:** Purchases, Expenses, and Audit Log are absent from the sidebar, dashboard widgets, and routes (`/admin/purchases`, `/admin/expenses`, `/admin/audit-log` return 404). Dashboard and `/admin/reports` render with zero errors.
+- [ ] **Stock Adjustments:** `/admin/stock` allows Stock In and manual Stock Adjustment with a mandatory reason.
+
+## Sales History, Quotation Sync & Role Security (Task E)
+- [ ] **Add Sale:** On `/admin/billing/history`, click **+ Add Sale**, add items, save -> creates invoice, appears in Sales History with `BILLING` badge, and deducts stock once.
+- [ ] **Quotation to Sale:** Convert an open quotation via **Convert Full Quotation to Sale** -> creates exactly one sale with `QUOTATION` badge and source link; quotation status becomes `CONVERTED`; a second conversion attempt is rejected.
+- [ ] **Cashier Role Gate:** Log in as Cashier (`cashier@shop.com`) -> Edit and Delete buttons are hidden on `/admin/billing/history`; direct `PATCH /api/invoices/[id]` or `DELETE /api/invoices/[id]` returns `403 Forbidden`.
+- [ ] **Admin Edit Sale:** Log in as Admin (`admin@shop.com`), edit an invoice's item quantities/discounts -> GST totals, stock delta, and reward points reconcile accurately.
+- [ ] **Admin Soft Delete & Restore:** Soft-delete an invoice with a mandatory reason -> disappears from default Sales History and `/admin/reports`, stock & points are restored. Toggle **Show Deleted** -> **Restore** brings it back and re-deducts stock/points.
+
+## Rewards Redeem & Search (Tasks A & B)
+- [ ] **Redeem Sidebar & Dashboard Widget:** **Redeem** appears right after **Rewards** in the admin sidebar; dashboard shows **Pending Redeem Requests** card linking to `/admin/rewards/redeem`.
+- [ ] **Customer Redeem Request:** Log in as a `REGULAR` customer -> `/customer/rewards` shows Available vs Reserved points. Submit **Redeem Points** -> creates `PENDING` request, reserves points (prevents double-requesting the same points). Non-REGULAR customers get `403`.
+- [ ] **Admin Redeem Workflow:** On `/admin/rewards/redeem`, **Approve** keeps points reserved; **Reject** (with required reason) releases reserved points; **Fulfil** marks `FULFILLED` and writes a negative `REDEEM` entry in the ledger.
+- [ ] **Server-Side Search:** On `/admin/rewards` and `/admin/rewards/redeem`, typing a customer's name, phone, or ID updates `?q=...` after 300ms, filters server-side, clears with `X`, and clicking a customer opens their Reward Summary modal.
+
+## Build & Database
+- [ ] `npx tsc --noEmit` passes with 0 errors.
+- [ ] `npx tsx scripts/test-rewards.ts`, `scripts/test-quotation-calc.ts`, and `scripts/test-phase2.ts` all pass.
+- [ ] `npm run build` succeeds cleanly.
+- [ ] `npx prisma migrate deploy` applies `0001_init`, `0002_customers_rewards`, and `0003_phase2_redeem_and_sales` without data loss.

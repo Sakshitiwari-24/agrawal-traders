@@ -1,22 +1,20 @@
-# Agrawal Traders — POS, Inventory, Quotations & Rewards (Temporary README)
+# Agrawal Traders — POS, Inventory, Quotations & Rewards
 
-> **Temporary README.** Work in progress; this file will be replaced with full documentation later.
-
-Web application for a hardware & sanitaryware shop.
+Production-ready web application for **Agrawal Traders** (Hardware & Sanitaryware Shop — GST & INR).
 
 **Stack:** Next.js 15 (App Router) · TypeScript · Tailwind CSS · Prisma · PostgreSQL · NextAuth (credentials) · Recharts
 
 ## Modules
-- Login with roles: ADMIN, CASHIER, CUSTOMER
-- Products, categories, brands, suppliers
-- Stock ledger (cancel-only, never deleted)
-- POS billing with GST invoices (A4 / 80mm), void with stock restore
-- Quotations (single or brand-split, revisions, convert to bill)
-- Customers: R EGULAR (rewards), OTHER, DEALER (trade discount)
-- Rewards: receipt upload, admin review, points redeem/earn/expire
-- Reports with CSV export, audit log, `/api/health`
+- **Authentication & Roles:** `ADMIN`, `CASHIER`, `CUSTOMER` with route & API middleware protection.
+- **Inventory (`/admin/inventory`):** Unified Products, Brands, and Categories tabs (`?tab=products|brands|categories`) with image upload and safe-delete checks.
+- **Stock (`/admin/stock`):** Movement-derived stock (`IN` / `OUT` / `ADJUST`), Stock In, manual Stock Adjustment with reason, and product movement history.
+- **Quotations (`/admin/quotations`):** Single or brand-split quotations, revisions, printable PDF, WhatsApp share, and 1-click **Convert to Sale**.
+- **POS & Sales History (`/admin/pos`, `/admin/billing`, `/admin/billing/history`):** GST billing, offline POS queue, Add Sale, Admin-only Edit (stock & rewards delta reconciliation), Soft Delete with mandatory reason, and Restore.
+- **Customers & Rewards (`/admin/customers`, `/admin/rewards`, `/admin/rewards/redeem`):** `REGULAR` (loyalty points, receipt upload, point redemption requests with reservation ledger), `OTHER`, and `DEALER` (trade discount & credit limit).
+- **Customer Portal (`/customer`):** Read-only catalogue, calculators, enquiries, receipt uploads, and reward redemption requests (`REGULAR` only).
+- **Reports (`/admin/reports`) & Health (`/api/health`):** Sales, GST summary, top products, stock valuation, and rewards CSV exports (automatically excluding soft-deleted sales).
 
-## Run locally
+## Run Locally
 ```bash
 cp .env.example .env        # then edit DATABASE_URL, NEXTAUTH_SECRET
 npm install
@@ -25,16 +23,16 @@ npx prisma db seed
 npm run dev
 ```
 
-No local PostgreSQL? `npm run db:local` starts an embedded one (PGlite) on port 5432.
+No local PostgreSQL? `npm run db:local` starts an embedded PostgreSQL (PGlite) on `127.0.0.1:5432` and applies all migrations in `prisma/migrations/`.
 
 Demo logins (development seed only):
 - Admin: `admin@shop.com` / `admin123`
 - Cashier: `cashier@shop.com` / `cashier123`
 - Customer: `customer@shop.com` / `customer123`
 
-## Environment variables
+## Environment Variables
 `DATABASE_URL`, `NEXTAUTH_SECRET`, `NEXTAUTH_URL`, `CRON_SECRET` (see `.env.example`).
 
-## Deployment notes
-- **Vercel:** requires a hosted PostgreSQL `DATABASE_URL`. Uploaded receipts/images are written to the local disk, which is read-only/ephemeral on Vercel, so uploads will not persist there.
-- **Ubuntu VPS (recommended for production):** see `DEPLOY.md`.
+## Deployment
+- **Ubuntu VPS (recommended for production):** See [`DEPLOY.md`](./DEPLOY.md) for Node.js 20, PostgreSQL 16, `npx prisma migrate deploy`, PM2, Nginx, and Let's Encrypt SSL setup.
+- **Vercel:** Requires a hosted PostgreSQL `DATABASE_URL` (e.g. Neon). Run `npx prisma migrate deploy` against your hosted DB before deploying; local disk uploads are ephemeral on serverless Vercel.

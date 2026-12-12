@@ -1,30 +1,45 @@
 # Agrawal Traders — Shop Owner Admin Guide
 
-Welcome! This short guide explains how to manage your website without writing any code.
+Welcome! This guide explains how to operate the **Agrawal Traders** POS, Inventory, Quotations, Sales History, and Customer Rewards Admin Panel.
 
 ## 1. Opening the Admin Panel
-- Go to `/admin` on your website (for example: `https://yourdomain.com/admin`).
-- Sign in with your admin email and password.
+- Go to `/login` (or `/admin` directly) and sign in with your **Admin** or **Cashier** credentials.
+- **Role access:**
+  - **Admin** has full access, including editing/deleting sales, managing reward redemptions, and shop settings.
+  - **Cashier** can create bills (POS), manage stock, and view sales history, but cannot edit/delete existing sales or access admin-only reward settings.
 
-## 2. Dashboard Overview
-- **Total Products** and **Out of Stock** show your live inventory count.
-- **Enquiries This Week** shows how many customers or contractors requested quotes.
+## 2. Inventory (Products, Brands & Categories)
+- Open **Inventory** from the left sidebar (`/admin/inventory`).
+- Switch between the **Products**, **Brands**, and **Categories** tabs (deep-linked via `?tab=products|brands|categories`).
+- **Products:** Search, filter by category/brand, add/edit products with image upload, toggle active/inactive, and view live stock status badges (green = in stock, orange = low, red = out of stock).
+- **Brands & Categories:** Add or edit brands/categories. Deleting a brand or category that still has products is safely blocked.
 
-## 3. Managing Products & Stock
-- **Quick Stock Toggle**: In the **Products** tab, click the green **In Stock** or red **Out of Stock** pill next to any product to update availability immediately.
-- **Add a Product**: Fill in the product name, SKU, category, and brand at the top of the **Products** tab and click **Add Product**.
-- **Bulk Edit**: Tick the checkboxes next to multiple products and click **Mark In Stock**, **Mark Out of Stock**, or **Toggle Featured**.
+## 3. Stock Management
+- Open **Stock** (`/admin/stock`) to view Opening, Total IN, Total OUT, and Remaining stock.
+- Use **Stock In** or **Adjust Stock** (with a mandatory reason such as Damage, Loss, or Audit Correction) to update inventory. Every change is recorded in the Stock Movement ledger.
 
-## 4. Bulk Upload via CSV / Excel
-1. Open the **Bulk Import** tab and click **Download CSV Template**.
-2. Open the file in Excel or Google Sheets and add your products.
-3. Upload the `.csv` or `.xlsx` file.
-4. Review the preview table (any errors are highlighted in red) and click **Import Valid Rows**.
+## 4. Quotations & Convert to Sale
+- Open **Quotations** (`/admin/quotations`) to create single or brand-split quotations, track revisions, print/save PDF, or share on WhatsApp.
+- On a quotation detail page or list, click **Convert to Bill**:
+  - **Convert Full Quotation to Sale (1-Click):** Immediately creates an invoice in Sales History, deducts stock once inside a transaction, and marks the quotation `CONVERTED`. Duplicate conversion is blocked automatically.
+  - **Partial / Custom in POS:** Opens Billing (POS) prefilled with locked quotation rates.
 
-## 5. Managing Customer & Contractor Enquiries
-- Open the **Enquiries & BOQ** tab.
-- Change any enquiry's status between **New → Contacted → Quoted → Closed**.
-- Click **Export CSV** to download all enquiries into Excel.
+## 5. Sales History (Add Sale, Edit, Soft Delete & Restore)
+- Open **Sales History** (`/admin/billing/history`).
+- **Add Sale:** Click **+ Add Sale** at the top right to create a new invoice directly from Sales History (uses the exact same stock and GST engine as POS).
+- **Search & Filters:** Filter by invoice number, customer name/phone, date range, payment status, or source (`POS`, `BILLING`, `QUOTATION`). Export the filtered view to CSV.
+- **Admin-Only Edit:** Click **Edit** on any non-deleted sale to update customer, items, quantities, rates, discounts, payment mode/status, date, or notes. Totals, GST, stock deltas, Udhaar balance, and reward points reconcile automatically.
+- **Admin-Only Soft Delete & Restore:** Click **Delete** and enter a mandatory reason. Stock and earned reward points are restored automatically. Toggle **Show Deleted** to inspect deleted bills and click **Restore** if needed.
 
-## 6. Updating Shop Details
-- Open the **Shop Settings** tab to edit your shop name, phone number, WhatsApp number, address, and GST No.
+## 6. Rewards & Redeem Requests
+- **Rewards (`/admin/rewards`):**
+  - Search any REGULAR customer by **name, phone number, or ID** (debounced live search; click a customer's name to open their full Reward Summary with balance, available, earned, redeemed, expired, and recent ledger).
+  - Approve or reject uploaded customer purchase receipts, manually adjust points with a reason, run point expiry, and configure loyalty rules.
+- **Redeem (`/admin/rewards/redeem`):**
+  - Placed right after Rewards in the sidebar.
+  - Review point redemption requests from REGULAR customers (or create a walk-in redemption).
+  - **Approve** keeps the points reserved; **Mark Fulfilled** deducts the points from the ledger; **Reject** (requires reason) releases the reserved points back to the customer's available balance.
+
+## 7. Reports & Shop Settings
+- **Reports (`/admin/reports`):** View daily/monthly sales, GST summary, top-selling products, stock valuation, and customer rewards (automatically excludes soft-deleted sales). Export to CSV.
+- **Settings (`/admin/settings`):** Update shop name, logo, address, phone, GSTIN, bank/UPI details, and quotation defaults.

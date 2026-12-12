@@ -309,6 +309,7 @@ Whenever you push new changes to GitHub:
 ssh deploy@<YOUR_VPS_IP>
 cd /var/www/agrawal-traders
 git pull origin main
+npx prisma migrate deploy
 bash scripts/build-prod.sh
 pm2 reload ecosystem.config.cjs --update-env
 curl -s https://admin.shopname.in/api/health
