@@ -108,7 +108,7 @@ function AdminRewardsContent() {
 
   const [queueFilter, setQueueFilter] = useState<
     "PENDING" | "APPROVED" | "REJECTED" | "ALL"
-  >("PENDING");
+  >("ALL");
   const [receipts, setReceipts] = useState<ReceiptQueueRow[]>([]);
   const [customers, setCustomers] = useState<RegularCustomerRow[]>([]);
   const [ledger, setLedger] = useState<LedgerRow[]>([]);
@@ -1067,6 +1067,26 @@ function AdminRewardsContent() {
                         <strong className="text-emerald-700">
                           +{reviewItem.pointsAwarded ?? 0} pts
                         </strong>
+                      </div>
+                      <div className="pt-2 mt-2 border-t border-slate-200 space-y-2">
+                        <div className="text-[11px] font-semibold text-rose-800">
+                          Reject &amp; Reverse Auto-Credited Points
+                        </div>
+                        <Input
+                          placeholder="Reason for rejecting / reversing points..."
+                          value={rejectionReason}
+                          onChange={(e) => setRejectionReason(e.target.value)}
+                        />
+                        <Button
+                          type="button"
+                          variant="outline"
+                          className="w-full border-rose-300 text-rose-700 hover:bg-rose-100"
+                          disabled={reviewing}
+                          onClick={handleRejectReceipt}
+                        >
+                          <XCircle className="w-4 h-4" />
+                          <span>Reject &amp; Reverse Points</span>
+                        </Button>
                       </div>
                     </>
                   ) : (

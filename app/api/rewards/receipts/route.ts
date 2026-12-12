@@ -5,9 +5,14 @@ import { logAudit } from "@/lib/audit";
 import { serializeDecimals } from "@/lib/decimal";
 import { prisma } from "@/lib/prisma";
 import {
+  calculateEarnedPoints,
+  calculateExpiryDate,
+} from "@/lib/rewards";
+import {
   checkReceiptDuplicate,
   deleteReceiptFileSafe,
   getOrCreateRewardSettings,
+  recordRewardTransaction,
   resolveCustomerForUser,
   validateAndSaveReceiptFile,
 } from "@/lib/rewards-server";
@@ -201,7 +206,14 @@ export async function POST(request: Request) {
   }
 
   try {
-    const created = await prisma.$transaction(async (tx) => {
+    const roundedAmount = Math.round(claimedAmount * 100) / 100;
+    const outcome = await prisma.$transaction(async (tx) => {
+      const settings = await getOrCreateRewardSettings(tx);
+      const autoPoints = settings.isEnabled
+        ? calculateEarnedPoints(roundedAmount, settings)
+        : 0;
+      const autoApprove = settings.isEnabled;
+
       const rec = await tx.purchaseReceipt.create({
         data: {
           customerId,
@@ -211,18 +223,39 @@ export async function POST(request: Request) {
           fileHash: savedFile.fileHash,
           billNumber,
           purchaseDate: new Date(purchaseDateRaw),
-          claimedAmount: Math.round(claimedAmount * 100) / 100,
+          claimedAmount: roundedAmount,
           customerNote: customerNote || null,
           attemptCount: 1,
-          status: "PENDING",
+          status: autoApprove ? "APPROVED" : "PENDING",
+          approvedAmount: autoApprove ? roundedAmount : null,
+          pointsAwarded: autoApprove ? autoPoints : null,
+          reviewedById: autoApprove ? session.user.id : null,
+          reviewedByName: autoApprove ? "Auto-Generated on Upload" : null,
+          reviewedAt: autoApprove ? new Date() : null,
           uploadedByRole: isAdmin ? "ADMIN" : "CUSTOMER",
           uploadedById: session.user.id,
         },
       });
-      return tx.purchaseReceipt.update({
+      const updated = await tx.purchaseReceipt.update({
         where: { id: rec.id },
         data: { imageUrl: `/api/rewards/receipts/${rec.id}/file` },
       });
+
+      if (autoApprove && autoPoints > 0) {
+        const expiresAt = calculateExpiryDate(new Date(), settings.expiryMonths);
+        await recordRewardTransaction(tx, {
+          customerId,
+          type: "EARN",
+          points: autoPoints,
+          reason: `Receipt #${billNumber} uploaded (₹${roundedAmount})`,
+          relatedReceiptId: updated.id,
+          expiresAt,
+          createdById: session.user.id,
+          createdByName: session.user.name || customerName,
+        });
+      }
+
+      return { receipt: updated, pointsAwarded: autoPoints };
     });
 
     await logAudit({
@@ -230,12 +263,15 @@ export async function POST(request: Request) {
       userName: session.user.name || customerName,
       action: "RECEIPT_UPLOAD",
       entity: "PurchaseReceipt",
-      entityId: created.id,
-      details: `${isAdmin ? "Admin" : "Customer"} uploaded receipt #${billNumber} (₹${claimedAmount}) for ${customerName}`,
+      entityId: outcome.receipt.id,
+      details: `${isAdmin ? "Admin" : "Customer"} uploaded receipt #${billNumber} (₹${roundedAmount}) for ${customerName}; auto-awarded ${outcome.pointsAwarded} pts`,
     });
 
     return NextResponse.json(
-      { receipt: serializeDecimals(created) },
+      {
+        receipt: serializeDecimals(outcome.receipt),
+        pointsAwarded: outcome.pointsAwarded,
+      },
       { status: 201 }
     );
   } catch (err) {

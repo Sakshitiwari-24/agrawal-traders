@@ -317,9 +317,12 @@ export async function PATCH(
         if (!receipt) {
           throw new Error("Receipt not found");
         }
-        if (receipt.status !== "PENDING") {
+        if (receipt.status !== "PENDING" && receipt.status !== "APPROVED") {
           throw new Error(`Receipt has already been ${receipt.status}`);
         }
+        const wasApproved = receipt.status === "APPROVED";
+        const prevPoints = receipt.pointsAwarded ?? 0;
+
         const updated = await tx.purchaseReceipt.update({
           where: { id: receipt.id },
           data: {
@@ -332,6 +335,18 @@ export async function PATCH(
             reviewedAt: new Date(),
           },
         });
+
+        if (wasApproved && prevPoints > 0) {
+          await recordRewardTransaction(tx, {
+            customerId: receipt.customerId,
+            type: "ADJUST",
+            points: -prevPoints,
+            reason: `Reversed points — receipt #${receipt.billNumber} rejected (${parsed.data.rejectionReason})`,
+            relatedReceiptId: receipt.id,
+            createdById: session.user.id,
+            createdByName: session.user.name || "Admin",
+          });
+        }
         return { updated, customerName: receipt.customer.name };
       });
 

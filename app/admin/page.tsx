@@ -49,6 +49,7 @@ export default async function AdminDashboardPage() {
     earnedMonthAgg,
     redeemedMonthAgg,
     pendingRedeemAgg,
+    recentReceipts,
   ] = await Promise.all([
       prisma.sale.findMany({
         where: { deletedAt: null, status: { not: "VOID" } },
@@ -96,6 +97,14 @@ export default async function AdminDashboardPage() {
         where: { status: "PENDING" },
         _count: { id: true },
         _sum: { points: true },
+      }),
+      prisma.purchaseReceipt.findMany({
+        where: { status: { not: "WITHDRAWN" } },
+        take: 6,
+        orderBy: { createdAt: "desc" },
+        include: {
+          customer: { select: { id: true, name: true, phone: true } },
+        },
       }),
     ]);
 
@@ -428,6 +437,90 @@ export default async function AdminDashboardPage() {
           </Card>
         </Link>
       </div>
+
+      {/* Recent Customer Receipts (Live Sync from Customer Uploads) */}
+      <Card>
+        <CardHeader className="flex flex-row items-center justify-between">
+          <CardTitle>Recent Customer Uploaded Receipts</CardTitle>
+          <Link
+            href="/admin/rewards"
+            className="text-xs font-semibold text-primary-800 hover:underline"
+          >
+            Open Rewards Queue →
+          </Link>
+        </CardHeader>
+        <CardContent className="p-0 overflow-x-auto">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Customer</TableHead>
+                <TableHead>Bill #</TableHead>
+                <TableHead>Uploaded</TableHead>
+                <TableHead className="text-right">Bill Amount</TableHead>
+                <TableHead className="text-right">Points</TableHead>
+                <TableHead>Status</TableHead>
+                <TableHead className="text-right">Receipt</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {recentReceipts.length === 0 ? (
+                <TableRow>
+                  <TableCell colSpan={7} className="text-center text-slate-400 py-6">
+                    No customer receipts uploaded yet.
+                  </TableCell>
+                </TableRow>
+              ) : (
+                recentReceipts.map((r) => (
+                  <TableRow key={r.id}>
+                    <TableCell className="text-xs">
+                      <Link
+                        href={`/admin/customers/${r.customer.id}`}
+                        className="font-semibold text-primary-900 hover:underline"
+                      >
+                        {r.customer.name}
+                      </Link>
+                      <div className="text-[11px] text-slate-400">{r.customer.phone}</div>
+                    </TableCell>
+                    <TableCell className="font-mono text-xs">{r.billNumber}</TableCell>
+                    <TableCell className="text-xs text-slate-500 whitespace-nowrap">
+                      {new Date(r.createdAt).toLocaleDateString("en-IN")}
+                    </TableCell>
+                    <TableCell className="text-right font-semibold">
+                      {formatINR(toNum(r.claimedAmount))}
+                    </TableCell>
+                    <TableCell className="text-right font-semibold text-emerald-700">
+                      {r.pointsAwarded ? `+${r.pointsAwarded} pts` : "—"}
+                    </TableCell>
+                    <TableCell>
+                      <Badge
+                        variant={
+                          r.status === "APPROVED"
+                            ? "success"
+                            : r.status === "REJECTED"
+                            ? "danger"
+                            : "warning"
+                        }
+                      >
+                        {r.status}
+                      </Badge>
+                    </TableCell>
+                    <TableCell className="text-right">
+                      <a
+                        href={r.imageUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-xs font-semibold text-primary-800 hover:underline"
+                      >
+                        View Image
+                      </a>
+                    </TableCell>
+                  </TableRow>
+                ))
+              )}
+            </TableBody>
+          </Table>
+        </CardContent>
+      </Card>
 
       {/* Quotation Automation Widgets */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">

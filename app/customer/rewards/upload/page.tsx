@@ -210,7 +210,13 @@ export default function UploadReceiptPage() {
         return;
       }
 
-      toast("Receipt submitted for admin review!", "success");
+      const pts = Number(data.pointsAwarded ?? data.receipt?.pointsAwarded ?? 0);
+      toast(
+        pts > 0
+          ? `Receipt uploaded! +${pts} reward point(s) added to your account.`
+          : "Receipt submitted!",
+        "success"
+      );
       setSelectedFile(null);
       if (previewUrl) URL.revokeObjectURL(previewUrl);
       setPreviewUrl(null);
