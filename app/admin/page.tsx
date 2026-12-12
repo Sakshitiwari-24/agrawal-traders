@@ -191,10 +191,10 @@ export default async function AdminDashboardPage() {
               <span>Billing (POS)</span>
             </Button>
           </Link>
-          <Link href="/admin/products">
+          <Link href="/admin/inventory">
             <Button variant="outline">
               <Package className="w-4 h-4" />
-              <span>Products</span>
+              <span>Inventory</span>
             </Button>
           </Link>
         </div>
@@ -283,7 +283,7 @@ export default async function AdminDashboardPage() {
           <CardHeader className="flex flex-row items-center justify-between">
             <CardTitle>Low Stock Alerts</CardTitle>
             <Link
-              href="/admin/products"
+              href="/admin/inventory"
               className="text-xs font-semibold text-primary-800 hover:underline"
             >
               View All →

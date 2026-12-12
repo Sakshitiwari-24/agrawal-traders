@@ -23,10 +23,9 @@ export async function GET(request: Request) {
     status: { not: "VOID" },
     ...(from || to ? { createdAt: createdAtFilter } : {}),
   };
-  const expenseWhere = from || to ? { expenseDate: createdAtFilter } : {};
   const purchaseWhere = from || to ? { purchaseDate: createdAtFilter } : {};
 
-  const [sales, products, stockMap, expenses, purchases] = await Promise.all([
+  const [sales, products, stockMap, purchases] = await Promise.all([
     prisma.sale.findMany({
       where: saleWhere,
       include: { items: true },
@@ -38,10 +37,6 @@ export async function GET(request: Request) {
       orderBy: { name: "asc" },
     }),
     getStockMap(),
-    prisma.expense.findMany({
-      where: expenseWhere,
-      select: { amount: true },
-    }),
     prisma.purchase.findMany({
       where: purchaseWhere,
       include: {
@@ -221,9 +216,6 @@ export async function GET(request: Request) {
   const cgst = Math.round((totalGst / 2) * 100) / 100;
   const sgst = Math.round((totalGst / 2) * 100) / 100;
   const grossProfit = Math.round(totalProfit * 100) / 100;
-  const totalExpenses =
-    Math.round(expenses.reduce((sum, e) => sum + toNum(e.amount), 0) * 100) / 100;
-  const netProfit = Math.round((grossProfit - totalExpenses) * 100) / 100;
 
   return NextResponse.json({
     summary: {
@@ -233,8 +225,7 @@ export async function GET(request: Request) {
       cgst,
       sgst,
       grossProfit,
-      totalExpenses,
-      totalProfit: netProfit,
+      totalProfit: grossProfit,
       invoiceCount: sales.length,
       stockValuation: Math.round(stockValuation * 100) / 100,
       lowStockCount,

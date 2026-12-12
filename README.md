@@ -12,7 +12,7 @@ Web application for a hardware & sanitaryware shop.
 - Stock ledger (cancel-only, never deleted)
 - POS billing with GST invoices (A4 / 80mm), void with stock restore
 - Quotations (single or brand-split, revisions, convert to bill)
-- Customers: REGULAR (rewards), OTHER, DEALER (trade discount)
+- Customers: R EGULAR (rewards), OTHER, DEALER (trade discount)
 - Rewards: receipt upload, admin review, points redeem/earn/expire
 - Reports with CSV export, audit log, `/api/health`
 

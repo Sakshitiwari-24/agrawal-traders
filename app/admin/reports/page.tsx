@@ -411,13 +411,12 @@ export default function ReportsPage() {
         <Card>
           <CardContent className="p-5 flex items-center justify-between">
             <div>
-              <p className="text-xs font-medium text-slate-500">Net Profit</p>
+              <p className="text-xs font-medium text-slate-500">Gross Profit</p>
               <p className="font-heading text-2xl font-bold text-emerald-700 mt-1">
                 {formatINR(summary.totalProfit)}
               </p>
               <p className="text-[11px] text-slate-400">
-                Gross: {formatINR(summary.grossProfit ?? summary.totalProfit)} • Exp:{" "}
-                {formatINR(summary.totalExpenses ?? 0)}
+                Selling minus purchase cost
               </p>
             </div>
             <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center">
