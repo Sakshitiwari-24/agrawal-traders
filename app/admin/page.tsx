@@ -48,6 +48,7 @@ export default async function AdminDashboardPage() {
     pendingReceiptsCount,
     earnedMonthAgg,
     redeemedMonthAgg,
+    pendingRedeemAgg,
   ] = await Promise.all([
       prisma.sale.findMany({
         where: { deletedAt: null, status: { not: "VOID" } },
@@ -91,10 +92,17 @@ export default async function AdminDashboardPage() {
         },
         _sum: { points: true },
       }),
+      prisma.rewardRedemption.aggregate({
+        where: { status: "PENDING" },
+        _count: { id: true },
+        _sum: { points: true },
+      }),
     ]);
 
   const pointsIssuedThisMonth = earnedMonthAgg._sum.points ?? 0;
   const pointsRedeemedThisMonth = Math.abs(redeemedMonthAgg._sum.points ?? 0);
+  const pendingRedeemCount = pendingRedeemAgg._count.id;
+  const pendingRedeemPoints = pendingRedeemAgg._sum.points ?? 0;
 
   const now = new Date();
   const todayStr = now.toISOString().slice(0, 10);
@@ -335,7 +343,7 @@ export default async function AdminDashboardPage() {
       </div>
 
       {/* Rewards Program Overview Widgets */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
         <Link href="/admin/rewards" className="block">
           <Card className="hover:border-amber-400 transition-colors">
             <CardContent className="p-4 flex items-center justify-between">
@@ -393,6 +401,27 @@ export default async function AdminDashboardPage() {
                 </p>
               </div>
               <div className="w-10 h-10 rounded-xl bg-primary-50 text-primary-800 flex items-center justify-center">
+                <Award className="w-5 h-5" />
+              </div>
+            </CardContent>
+          </Card>
+        </Link>
+
+        <Link href="/admin/rewards/redeem" className="block">
+          <Card className="hover:border-accent-400 transition-colors">
+            <CardContent className="p-4 flex items-center justify-between">
+              <div>
+                <p className="text-xs font-medium text-slate-500">
+                  Pending Redeem Requests
+                </p>
+                <p className="font-heading text-2xl font-bold text-accent-600 mt-1">
+                  {pendingRedeemCount}
+                </p>
+                <p className="text-[11px] text-slate-400">
+                  {pendingRedeemPoints} pts awaiting review
+                </p>
+              </div>
+              <div className="w-10 h-10 rounded-xl bg-accent-50 text-accent-600 flex items-center justify-center">
                 <Award className="w-5 h-5" />
               </div>
             </CardContent>

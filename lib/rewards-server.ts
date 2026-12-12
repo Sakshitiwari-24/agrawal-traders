@@ -81,6 +81,67 @@ export async function getLockedRedemptionPoints(
   return Math.max(0, agg._sum.points ?? 0);
 }
 
+export async function getCustomerRewardSummary(customerId: string) {
+  const [customer, account, lockedPoints, expiringSoon, ledger, recentRedemptions] =
+    await Promise.all([
+      prisma.customer.findUnique({
+        where: { id: customerId },
+        select: { id: true, name: true, phone: true, category: true },
+      }),
+      recomputeRewardAccount(prisma, customerId),
+      getLockedRedemptionPoints(prisma, customerId),
+      getCustomerPointsExpiringSoon(customerId, 30),
+      prisma.rewardTransaction.findMany({
+        where: { customerId },
+        include: {
+          receipt: { select: { id: true, billNumber: true } },
+          sale: { select: { id: true, invoiceNumber: true } },
+        },
+        orderBy: { createdAt: "desc" },
+        take: 20,
+      }),
+      prisma.rewardRedemption.findMany({
+        where: { customerId },
+        orderBy: { requestedAt: "desc" },
+        take: 10,
+      }),
+    ]);
+
+  if (!customer) return null;
+
+  const [earnedAgg, redeemedAgg, expiredAgg] = await Promise.all([
+    prisma.rewardTransaction.aggregate({
+      where: { customerId, points: { gt: 0 }, type: { in: ["EARN", "ADJUST"] } },
+      _sum: { points: true },
+    }),
+    prisma.rewardTransaction.aggregate({
+      where: { customerId, type: "REDEEM" },
+      _sum: { points: true },
+    }),
+    prisma.rewardTransaction.aggregate({
+      where: { customerId, type: "EXPIRE" },
+      _sum: { points: true },
+    }),
+  ]);
+
+  const balance = account.pointsBalance;
+  const availableBalance = Math.max(0, balance - lockedPoints);
+
+  return {
+    customer,
+    balance,
+    lockedPoints,
+    availableBalance,
+    lifetimePoints: account.lifetimePoints,
+    earnedTotal: Math.max(0, earnedAgg._sum.points ?? 0),
+    redeemedTotal: Math.abs(redeemedAgg._sum.points ?? 0),
+    expiredTotal: Math.abs(expiredAgg._sum.points ?? 0),
+    expiringSoon,
+    recentLedger: ledger,
+    recentRedemptions,
+  };
+}
+
 export async function recordRewardTransaction(
   db: DbClient,
   input: {
@@ -289,6 +350,16 @@ export async function runDailyPointExpiry(
     const { expirablePoints, expiredLotIds } = calculateExpirablePoints(ledger, asOf);
     if (expirablePoints <= 0 || expiredLotIds.length === 0) continue;
 
+    const [account, lockedPoints] = await Promise.all([
+      recomputeRewardAccount(prisma, cust.id),
+      getLockedRedemptionPoints(prisma, cust.id),
+    ]);
+    const safeExpire = Math.min(
+      expirablePoints,
+      Math.max(0, account.pointsBalance - lockedPoints)
+    );
+    if (safeExpire <= 0) continue;
+
     await prisma.$transaction(async (tx) => {
       await tx.rewardTransaction.updateMany({
         where: { id: { in: expiredLotIds } },
@@ -298,7 +369,7 @@ export async function runDailyPointExpiry(
       await recordRewardTransaction(tx, {
         customerId: cust.id,
         type: "EXPIRE",
-        points: -expirablePoints,
+        points: -safeExpire,
         reason: `Automatic point expiry (${settings.expiryMonths}-month policy)`,
         createdById: actor?.userId ?? null,
         createdByName: actor?.userName ?? "System Expiry Job",
@@ -306,7 +377,7 @@ export async function runDailyPointExpiry(
     });
 
     customersProcessed += 1;
-    totalPointsExpired += expirablePoints;
+    totalPointsExpired += safeExpire;
   }
 
   if (totalPointsExpired > 0) {

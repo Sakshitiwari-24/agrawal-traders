@@ -1,18 +1,22 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { Suspense, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
   Award,
   CheckCircle2,
   Clock,
   RefreshCw,
   Save,
+  Search,
   SlidersHorizontal,
+  X,
   XCircle,
   ZoomIn,
   ZoomOut,
 } from "lucide-react";
+import { CustomerRewardSummaryDialog } from "@/components/admin/CustomerRewardSummaryDialog";
 import { useToast } from "@/components/providers/AppProviders";
 import {
   Badge,
@@ -83,8 +87,15 @@ interface LedgerRow {
   sale: { id: string; invoiceNumber: string } | null;
 }
 
-export default function AdminRewardsPage() {
+function AdminRewardsContent() {
+  const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
   const { toast } = useToast();
+  const initialQ = searchParams.get("q") || "";
+  const [searchInput, setSearchInput] = useState(initialQ);
+  const [debouncedQ, setDebouncedQ] = useState(initialQ);
+  const [summaryCustomerId, setSummaryCustomerId] = useState<string | null>(null);
   const [tab, setTab] = useState<"queue" | "customers" | "ledger" | "settings">(
     "queue"
   );
@@ -119,16 +130,31 @@ export default function AdminRewardsPage() {
 
   const [expiringJobRunning, setExpiringJobRunning] = useState(false);
 
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      const trimmed = searchInput.trim();
+      setDebouncedQ(trimmed);
+      const params = new URLSearchParams(searchParams.toString());
+      if (trimmed) params.set("q", trimmed);
+      else params.delete("q");
+      const nextUrl = params.toString() ? `${pathname}?${params.toString()}` : pathname;
+      router.replace(nextUrl, { scroll: false });
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [searchInput, pathname, router, searchParams]);
+
   const loadAll = useCallback(async () => {
     setLoading(true);
     try {
+      const rParams = new URLSearchParams({ status: queueFilter });
+      if (debouncedQ) rParams.set("q", debouncedQ);
+      const lParams = new URLSearchParams();
+      if (ledgerType !== "ALL") lParams.set("type", ledgerType);
+      if (debouncedQ) lParams.set("q", debouncedQ);
+
       const [rRes, lRes, sRes] = await Promise.all([
-        fetch(`/api/rewards/receipts?status=${queueFilter}`),
-        fetch(
-          `/api/rewards/ledger${
-            ledgerType !== "ALL" ? `?type=${ledgerType}` : ""
-          }`
-        ),
+        fetch(`/api/rewards/receipts?${rParams.toString()}`),
+        fetch(`/api/rewards/ledger?${lParams.toString()}`),
         fetch("/api/rewards/settings"),
       ]);
 
@@ -148,7 +174,7 @@ export default function AdminRewardsPage() {
     } finally {
       setLoading(false);
     }
-  }, [queueFilter, ledgerType]);
+  }, [queueFilter, ledgerType, debouncedQ]);
 
   useEffect(() => {
     loadAll();
@@ -333,6 +359,34 @@ export default function AdminRewardsPage() {
         </div>
       </div>
 
+      {/* Server-side Customer Search (Name, Phone, ID) */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="relative flex-1 max-w-md">
+          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+          <Input
+            value={searchInput}
+            onChange={(e) => setSearchInput(e.target.value)}
+            placeholder="Search customer by name, phone, or ID..."
+            className="pl-9 pr-9"
+          />
+          {searchInput && (
+            <button
+              type="button"
+              onClick={() => setSearchInput("")}
+              aria-label="Clear search"
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          )}
+        </div>
+        <Link href="/admin/rewards/redeem">
+          <Button variant="outline" size="sm">
+            Go to Redeem Requests
+          </Button>
+        </Link>
+      </div>
+
       {/* Tabs */}
       <div className="flex flex-wrap gap-2 border-b border-slate-200 pb-3">
         {(
@@ -398,14 +452,15 @@ export default function AdminRewardsPage() {
                   {receipts.map((r) => (
                     <TableRow key={r.id}>
                       <TableCell>
-                        <Link
-                          href={`/admin/customers/${r.customer.id}`}
-                          className="font-semibold text-primary-900 hover:underline"
+                        <button
+                          type="button"
+                          onClick={() => setSummaryCustomerId(r.customer.id)}
+                          className="font-semibold text-primary-900 hover:underline text-left"
                         >
                           {r.customer.name}
-                        </Link>
+                        </button>
                         <div className="text-[11px] text-slate-400">
-                          {r.customer.phone} • Uploaded by {r.uploadedByRole}
+                          {r.customer.phone} • Bal: {r.customer.rewardAccount?.pointsBalance ?? 0} pts • {r.uploadedByRole}
                         </div>
                       </TableCell>
                       <TableCell className="font-mono text-xs font-semibold">
@@ -481,12 +536,13 @@ export default function AdminRewardsPage() {
                   customers.map((c) => (
                     <TableRow key={c.id}>
                       <TableCell>
-                        <Link
-                          href={`/admin/customers/${c.id}`}
-                          className="font-semibold text-primary-900 hover:underline"
+                        <button
+                          type="button"
+                          onClick={() => setSummaryCustomerId(c.id)}
+                          className="font-semibold text-primary-900 hover:underline text-left"
                         >
                           {c.name}
-                        </Link>
+                        </button>
                         <div className="text-[11px] text-slate-400">
                           {c.phone}
                         </div>
@@ -1000,6 +1056,25 @@ export default function AdminRewardsPage() {
           </Button>
         </form>
       </Dialog>
+
+      <CustomerRewardSummaryDialog
+        customerId={summaryCustomerId}
+        onClose={() => setSummaryCustomerId(null)}
+      />
     </div>
+  );
+}
+
+export default function AdminRewardsPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="p-8 text-center text-sm text-slate-400">
+          Loading rewards...
+        </div>
+      }
+    >
+      <AdminRewardsContent />
+    </Suspense>
   );
 }

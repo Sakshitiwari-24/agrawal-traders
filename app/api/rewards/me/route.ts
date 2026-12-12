@@ -5,6 +5,7 @@ import { serializeDecimals } from "@/lib/decimal";
 import { prisma } from "@/lib/prisma";
 import {
   getCustomerPointsExpiringSoon,
+  getLockedRedemptionPoints,
   getOrCreateRewardSettings,
   recomputeRewardAccount,
   resolveCustomerForUser,
@@ -24,9 +25,10 @@ export async function GET() {
     );
   }
 
-  const [account, expiringSoon, settings, transactions, receipts] =
+  const [account, lockedPoints, expiringSoon, settings, transactions, receipts, redemptions] =
     await Promise.all([
       recomputeRewardAccount(prisma, customer.id),
+      getLockedRedemptionPoints(prisma, customer.id),
       getCustomerPointsExpiringSoon(customer.id, 30),
       getOrCreateRewardSettings(),
       prisma.rewardTransaction.findMany({
@@ -37,6 +39,14 @@ export async function GET() {
       prisma.purchaseReceipt.findMany({
         where: { customerId: customer.id },
         orderBy: { createdAt: "desc" },
+        take: 50,
+      }),
+      prisma.rewardRedemption.findMany({
+        where: { customerId: customer.id },
+        include: {
+          fulfilledInvoice: { select: { id: true, invoiceNumber: true } },
+        },
+        orderBy: { requestedAt: "desc" },
         take: 50,
       }),
     ]);
@@ -59,11 +69,16 @@ export async function GET() {
       phone: customer.phone,
       category: customer.category,
     }),
-    account,
+    account: {
+      ...account,
+      lockedPoints,
+      availablePoints: Math.max(0, account.pointsBalance - lockedPoints),
+    },
     expiringSoon,
     settings,
     transactions: serializeDecimals(transactions),
     receipts: serializeDecimals(receipts),
+    redemptions: serializeDecimals(redemptions),
     notifications: serializeDecimals(notifications),
   });
 }

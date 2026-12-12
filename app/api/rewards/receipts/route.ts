@@ -20,6 +20,7 @@ export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
   const status = searchParams.get("status")?.toUpperCase() || "";
   const customerIdParam = searchParams.get("customerId")?.trim() || "";
+  const q = searchParams.get("q")?.trim() || "";
 
   if (session.user.role === "ADMIN") {
     const where: Record<string, unknown> = {};
@@ -28,6 +29,20 @@ export async function GET(request: Request) {
     }
     if (customerIdParam) {
       where.customerId = customerIdParam;
+    }
+    if (q) {
+      where.OR = [
+        { billNumber: { contains: q, mode: "insensitive" } },
+        {
+          customer: {
+            OR: [
+              { name: { contains: q, mode: "insensitive" } },
+              { phone: { contains: q, mode: "insensitive" } },
+              { id: { contains: q, mode: "insensitive" } },
+            ],
+          },
+        },
+      ];
     }
 
     const [receipts, settings] = await Promise.all([

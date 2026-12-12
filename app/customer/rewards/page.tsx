@@ -7,10 +7,12 @@ import {
   Award,
   CheckCircle2,
   Clock,
+  Gift,
   TrendingUp,
   Upload,
   XCircle,
 } from "lucide-react";
+import { useToast } from "@/components/providers/AppProviders";
 import {
   Badge,
   Button,
@@ -18,6 +20,8 @@ import {
   CardContent,
   CardHeader,
   CardTitle,
+  Dialog,
+  Input,
   Table,
   TableBody,
   TableCell,
@@ -49,6 +53,18 @@ interface ReceiptItem {
   imageUrl: string;
 }
 
+interface RedemptionRequestItem {
+  id: string;
+  points: number;
+  rupeeValue: number;
+  status: "PENDING" | "APPROVED" | "REJECTED" | "FULFILLED" | "CANCELLED";
+  customerNote: string | null;
+  adminNote: string | null;
+  requestedAt: string;
+  processedAt: string | null;
+  fulfilledInvoice?: { id: string; invoiceNumber: string } | null;
+}
+
 interface RewardsMePayload {
   customer: {
     id: string;
@@ -59,6 +75,8 @@ interface RewardsMePayload {
   account: {
     pointsBalance: number;
     lifetimePoints: number;
+    lockedPoints?: number;
+    availablePoints?: number;
   };
   expiringSoon: number;
   settings: {
@@ -71,13 +89,20 @@ interface RewardsMePayload {
   };
   transactions: RewardTx[];
   receipts: ReceiptItem[];
+  redemptions?: RedemptionRequestItem[];
   notifications: ReceiptItem[];
 }
 
 export default function CustomerRewardsPage() {
+  const { toast } = useToast();
   const [data, setData] = useState<RewardsMePayload | null>(null);
   const [loading, setLoading] = useState(true);
   const [forbidden, setForbidden] = useState(false);
+
+  const [redeemOpen, setRedeemOpen] = useState(false);
+  const [redeemPoints, setRedeemPoints] = useState("");
+  const [redeemNote, setRedeemNote] = useState("");
+  const [submittingRedeem, setSubmittingRedeem] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -128,9 +153,47 @@ export default function CustomerRewardsPage() {
     );
   }
 
+  const availablePoints =
+    data.account.availablePoints ??
+    Math.max(0, data.account.pointsBalance - (data.account.lockedPoints ?? 0));
+  const lockedPoints = data.account.lockedPoints ?? 0;
+
   const pointRupees =
     Math.round(
-      data.account.pointsBalance * data.settings.pointValueInRupees * 100
+      availablePoints * data.settings.pointValueInRupees * 100
+    ) / 100;
+
+  const handleSubmitRedeem = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSubmittingRedeem(true);
+    try {
+      const res = await fetch("/api/rewards/redemptions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          points: Number(redeemPoints),
+          customerNote: redeemNote,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        toast(json.error || "Redemption request failed", "error");
+        return;
+      }
+      toast("Redemption request submitted!", "success");
+      setRedeemOpen(false);
+      setRedeemPoints("");
+      setRedeemNote("");
+      load();
+    } finally {
+      setSubmittingRedeem(false);
+    }
+  };
+
+  const previewRedeemValue =
+    Math.round(
+      (Math.trunc(Number(redeemPoints) || 0) * data.settings.pointValueInRupees) *
+        100
     ) / 100;
 
   return (
@@ -149,12 +212,29 @@ export default function CustomerRewardsPage() {
             {data.settings.minPointsToRedeem} pts to redeem
           </p>
         </div>
-        <Link href="/customer/rewards/upload">
-          <Button variant="accent">
-            <Upload className="w-4 h-4" />
-            <span>Upload Purchase Receipt</span>
+        <div className="flex flex-wrap gap-2">
+          <Button
+            variant="primary"
+            disabled={
+              !data.settings.isEnabled ||
+              availablePoints < data.settings.minPointsToRedeem
+            }
+            onClick={() => {
+              setRedeemPoints(String(data.settings.minPointsToRedeem));
+              setRedeemNote("");
+              setRedeemOpen(true);
+            }}
+          >
+            <Gift className="w-4 h-4" />
+            <span>Redeem Points</span>
           </Button>
-        </Link>
+          <Link href="/customer/rewards/upload">
+            <Button variant="accent">
+              <Upload className="w-4 h-4" />
+              <span>Upload Purchase Receipt</span>
+            </Button>
+          </Link>
+        </div>
       </div>
 
       {!data.settings.isEnabled && (
@@ -202,10 +282,11 @@ export default function CustomerRewardsPage() {
             <div>
               <p className="text-xs text-slate-500">Available Points Balance</p>
               <p className="font-heading text-2xl font-bold text-primary-900 mt-1">
-                {data.account.pointsBalance} pts
+                {availablePoints} pts
               </p>
               <p className="text-[11px] text-emerald-700 font-medium">
                 Value: {formatINR(pointRupees)}
+                {lockedPoints > 0 ? ` (${lockedPoints} pts reserved)` : ""}
               </p>
             </div>
             <div className="w-10 h-10 rounded-xl bg-primary-50 text-primary-800 flex items-center justify-center">
@@ -252,6 +333,68 @@ export default function CustomerRewardsPage() {
           </CardContent>
         </Card>
       </div>
+
+      {/* My Redemption Requests */}
+      <Card>
+        <CardHeader>
+          <CardTitle>
+            My Redemption Requests ({(data.redemptions || []).length})
+          </CardTitle>
+        </CardHeader>
+        <CardContent className="p-0">
+          {(data.redemptions || []).length === 0 ? (
+            <div className="p-6 text-center text-sm text-slate-400">
+              No redemption requests yet. Once you have at least{" "}
+              {data.settings.minPointsToRedeem} available points, click &quot;Redeem Points&quot;.
+            </div>
+          ) : (
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Requested</TableHead>
+                  <TableHead className="text-right">Points</TableHead>
+                  <TableHead className="text-right">Value</TableHead>
+                  <TableHead>Status</TableHead>
+                  <TableHead>Notes</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {(data.redemptions || []).map((r) => (
+                  <TableRow key={r.id}>
+                    <TableCell className="text-xs text-slate-500 whitespace-nowrap">
+                      {new Date(r.requestedAt).toLocaleDateString("en-IN")}
+                    </TableCell>
+                    <TableCell className="text-right font-semibold text-primary-900">
+                      {r.points} pts
+                    </TableCell>
+                    <TableCell className="text-right font-semibold text-emerald-700">
+                      {formatINR(r.rupeeValue)}
+                    </TableCell>
+                    <TableCell>
+                      <Badge
+                        variant={
+                          r.status === "FULFILLED"
+                            ? "success"
+                            : r.status === "APPROVED"
+                            ? "info"
+                            : r.status === "PENDING"
+                            ? "warning"
+                            : "danger"
+                        }
+                      >
+                        {r.status}
+                      </Badge>
+                    </TableCell>
+                    <TableCell className="text-xs text-slate-600">
+                      {r.adminNote || r.customerNote || "—"}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          )}
+        </CardContent>
+      </Card>
 
       {/* Points Ledger History */}
       <Card>
@@ -321,6 +464,60 @@ export default function CustomerRewardsPage() {
           )}
         </CardContent>
       </Card>
+
+      <Dialog
+        open={redeemOpen}
+        onClose={() => setRedeemOpen(false)}
+        title="Redeem Reward Points"
+      >
+        <form onSubmit={handleSubmitRedeem} className="space-y-4">
+          <div className="rounded-xl bg-slate-50 border border-slate-200 p-3 text-xs text-slate-600">
+            Available to redeem:{" "}
+            <strong className="text-primary-900">{availablePoints} pts</strong>{" "}
+            (Min: {data.settings.minPointsToRedeem} pts)
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              Points to Redeem *
+            </label>
+            <Input
+              type="number"
+              required
+              min={data.settings.minPointsToRedeem}
+              max={availablePoints}
+              value={redeemPoints}
+              onChange={(e) => setRedeemPoints(e.target.value)}
+            />
+            {previewRedeemValue > 0 && (
+              <p className="text-xs text-emerald-700 font-semibold mt-1">
+                Discount value: {formatINR(previewRedeemValue)}
+              </p>
+            )}
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              Note for Store (optional)
+            </label>
+            <Input
+              value={redeemNote}
+              onChange={(e) => setRedeemNote(e.target.value)}
+              placeholder="e.g. Apply on my next counter purchase"
+            />
+          </div>
+          <div className="flex justify-end gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setRedeemOpen(false)}
+            >
+              Cancel
+            </Button>
+            <Button type="submit" disabled={submittingRedeem}>
+              {submittingRedeem ? "Submitting..." : "Submit Request"}
+            </Button>
+          </div>
+        </form>
+      </Dialog>
     </div>
   );
 }

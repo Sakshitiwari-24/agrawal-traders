@@ -3,7 +3,11 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { serializeDecimals } from "@/lib/decimal";
 import { prisma } from "@/lib/prisma";
-import { getCustomerPointsExpiringSoon } from "@/lib/rewards-server";
+import {
+  getCustomerPointsExpiringSoon,
+  getCustomerRewardSummary,
+  getLockedRedemptionPoints,
+} from "@/lib/rewards-server";
 
 export async function GET(request: Request) {
   const session = await getServerSession(authOptions);
@@ -14,6 +18,16 @@ export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
   const typeParam = searchParams.get("type")?.toUpperCase() || "";
   const customerId = searchParams.get("customerId")?.trim() || "";
+  const summaryCustomerId = searchParams.get("summaryCustomerId")?.trim() || "";
+  const q = searchParams.get("q")?.trim() || "";
+
+  if (summaryCustomerId) {
+    const summary = await getCustomerRewardSummary(summaryCustomerId);
+    if (!summary) {
+      return NextResponse.json({ error: "Customer not found" }, { status: 404 });
+    }
+    return NextResponse.json({ summary: serializeDecimals(summary) });
+  }
 
   const where: Record<string, unknown> = {};
   if (["EARN", "REDEEM", "ADJUST", "EXPIRE"].includes(typeParam)) {
@@ -21,6 +35,24 @@ export async function GET(request: Request) {
   }
   if (customerId) {
     where.customerId = customerId;
+  }
+  if (q) {
+    where.customer = {
+      OR: [
+        { name: { contains: q, mode: "insensitive" } },
+        { phone: { contains: q, mode: "insensitive" } },
+        { id: { contains: q, mode: "insensitive" } },
+      ],
+    };
+  }
+
+  const customerWhere: Record<string, unknown> = { category: "REGULAR" };
+  if (q) {
+    customerWhere.OR = [
+      { name: { contains: q, mode: "insensitive" } },
+      { phone: { contains: q, mode: "insensitive" } },
+      { id: { contains: q, mode: "insensitive" } },
+    ];
   }
 
   const [transactions, regularCustomers] = await Promise.all([
@@ -35,7 +67,7 @@ export async function GET(request: Request) {
       take: 250,
     }),
     prisma.customer.findMany({
-      where: { category: "REGULAR" },
+      where: customerWhere,
       include: {
         rewardAccount: true,
         _count: { select: { purchaseReceipts: true, sales: true } },
@@ -45,10 +77,17 @@ export async function GET(request: Request) {
   ]);
 
   const customersWithExpiry = await Promise.all(
-    regularCustomers.map(async (c) => ({
-      ...c,
-      expiringSoon: await getCustomerPointsExpiringSoon(c.id, 30),
-    }))
+    regularCustomers.map(async (c) => {
+      const [expiringSoon, lockedPoints] = await Promise.all([
+        getCustomerPointsExpiringSoon(c.id, 30),
+        getLockedRedemptionPoints(prisma, c.id),
+      ]);
+      return {
+        ...c,
+        expiringSoon,
+        lockedPoints,
+      };
+    })
   );
 
   return NextResponse.json({

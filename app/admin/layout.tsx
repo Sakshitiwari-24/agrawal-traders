@@ -59,6 +59,13 @@ const ADMIN_NAV: NavLinkItem[] = [
     roles: ["ADMIN"],
   },
   {
+    href: "/admin/rewards/redeem",
+    label: "Redeem",
+    labelKey: "nav_redeem",
+    icon: "rewards",
+    roles: ["ADMIN"],
+  },
+  {
     href: "/admin/reports",
     label: "Reports",
     labelKey: "nav_reports",
