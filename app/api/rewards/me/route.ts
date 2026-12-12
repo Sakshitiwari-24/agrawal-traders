@@ -37,7 +37,7 @@ export async function GET() {
         take: 100,
       }),
       prisma.purchaseReceipt.findMany({
-        where: { customerId: customer.id },
+        where: { customerId: customer.id, status: { not: "WITHDRAWN" } },
         orderBy: { createdAt: "desc" },
         take: 50,
       }),

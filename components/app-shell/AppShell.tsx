@@ -6,7 +6,6 @@ import { usePathname } from "next/navigation";
 import { signOut, useSession } from "next-auth/react";
 import {
   Award,
-  BarChart3,
   Calculator,
   ClipboardList,
   Download,
@@ -19,7 +18,6 @@ import {
   Settings,
   ShoppingCart,
   Store,
-  Truck,
   Upload,
   Users,
   Wrench,
@@ -39,9 +37,7 @@ export interface NavLinkItem {
     | "inventory"
     | "invoices"
     | "customers"
-    | "suppliers"
     | "quotes"
-    | "reports"
     | "settings"
     | "catalogue"
     | "orders"
@@ -49,6 +45,7 @@ export interface NavLinkItem {
     | "rewards"
     | "upload";
   roles?: ("ADMIN" | "CASHIER" | "CUSTOMER")[];
+  badgeCount?: number;
 }
 
 const ICON_MAP: Record<NavLinkItem["icon"], React.ElementType> = {
@@ -57,9 +54,7 @@ const ICON_MAP: Record<NavLinkItem["icon"], React.ElementType> = {
   inventory: Package,
   invoices: Receipt,
   customers: Users,
-  suppliers: Truck,
   quotes: ClipboardList,
-  reports: BarChart3,
   settings: Settings,
   catalogue: Store,
   orders: FileText,
@@ -151,9 +146,14 @@ export function AppShell({
               )}
             >
               <Icon className="w-4 h-4 shrink-0" />
-              <span className="truncate">
+              <span className="truncate flex-1">
                 {item.labelKey ? t(item.labelKey) : item.label}
               </span>
+              {typeof item.badgeCount === "number" && item.badgeCount > 0 && (
+                <span className="ml-auto inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 rounded-full text-[11px] font-bold bg-amber-400 text-slate-900">
+                  {item.badgeCount > 99 ? "99+" : item.badgeCount}
+                </span>
+              )}
             </Link>
           );
         })}

@@ -12,6 +12,7 @@ Welcome! This guide explains how to operate the **Agrawal Traders** POS, Invento
 - Open **Inventory** from the left sidebar (`/admin/inventory`).
 - Switch between the **Products**, **Brands**, and **Categories** tabs (deep-linked via `?tab=products|brands|categories`).
 - **Products:** Search, filter by category/brand, add/edit products with image upload, toggle active/inactive, and view live stock status badges (green = in stock, orange = low, red = out of stock).
+- **Import & Export:** Click **Export CSV** or **Export XLSX** (respects active search/filters). Click **Import** to download the sample CSV template, upload `.csv`/`.xlsx`, review row-by-row validation errors, and confirm to upsert products by SKU and create opening-stock movements.
 - **Brands & Categories:** Add or edit brands/categories. Deleting a brand or category that still has products is safely blocked.
 
 ## 3. Stock Management
@@ -34,12 +35,15 @@ Welcome! This guide explains how to operate the **Agrawal Traders** POS, Invento
 ## 6. Rewards & Redeem Requests
 - **Rewards (`/admin/rewards`):**
   - Search any REGULAR customer by **name, phone number, or ID** (debounced live search; click a customer's name to open their full Reward Summary with balance, available, earned, redeemed, expired, and recent ledger).
-  - Approve or reject uploaded customer purchase receipts, manually adjust points with a reason, run point expiry, and configure loyalty rules.
+  - Approve or reject uploaded customer purchase receipts (shows an **Edited / Re-uploaded** badge if the customer modified a pending/rejected receipt), manually adjust points with a reason, run point expiry, and configure loyalty rules.
+  - **Exports:** Download filtered **Receipts CSV / XLSX**, bulk **Download ZIP** of receipt images, single receipt files, **Customer Balances CSV/XLSX**, and **Ledger CSV**.
 - **Redeem (`/admin/rewards/redeem`):**
   - Placed right after Rewards in the sidebar.
   - Review point redemption requests from REGULAR customers (or create a walk-in redemption).
   - **Approve** keeps the points reserved; **Mark Fulfilled** deducts the points from the ledger; **Reject** (requires reason) releases the reserved points back to the customer's available balance.
 
-## 7. Reports & Shop Settings
-- **Reports (`/admin/reports`):** View daily/monthly sales, GST summary, top-selling products, stock valuation, and customer rewards (automatically excludes soft-deleted sales). Export to CSV.
+## 7. Exports & Shop Settings
+- **Sales & GST CSV:** Exported directly from **Sales History** (`/admin/billing/history`) with Taxable, CGST, SGST, and Total GST columns.
+- **Stock Summary CSV:** Exported directly from **Stock** (`/admin/stock`).
+- **Rewards & Receipts CSV/XLSX/ZIP:** Exported directly from **Rewards** (`/admin/rewards`).
 - **Settings (`/admin/settings`):** Update shop name, logo, address, phone, GSTIN, bank/UPI details, and quotation defaults.

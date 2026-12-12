@@ -6,6 +6,7 @@ import { serializeDecimals } from "@/lib/decimal";
 import { prisma } from "@/lib/prisma";
 import {
   checkReceiptDuplicate,
+  deleteReceiptFileSafe,
   getOrCreateRewardSettings,
   resolveCustomerForUser,
   validateAndSaveReceiptFile,
@@ -26,6 +27,8 @@ export async function GET(request: Request) {
     const where: Record<string, unknown> = {};
     if (status && status !== "ALL") {
       where.status = status;
+    } else if (status === "ALL") {
+      where.status = { not: "WITHDRAWN" };
     }
     if (customerIdParam) {
       where.customerId = customerIdParam;
@@ -81,7 +84,7 @@ export async function GET(request: Request) {
     }
 
     const receipts = await prisma.purchaseReceipt.findMany({
-      where: { customerId: customer.id },
+      where: { customerId: customer.id, status: { not: "WITHDRAWN" } },
       orderBy: { createdAt: "desc" },
       take: 100,
     });
@@ -112,6 +115,7 @@ export async function POST(request: Request) {
   const billNumber = String(formData.get("billNumber") || "").trim();
   const purchaseDateRaw = String(formData.get("purchaseDate") || "").trim();
   const claimedAmount = Number(formData.get("claimedAmount"));
+  const customerNote = String(formData.get("customerNote") || "").trim().slice(0, 300);
   const targetCustomerId = String(formData.get("customerId") || "").trim();
 
   if (!(file instanceof File)) {
@@ -192,42 +196,56 @@ export async function POST(request: Request) {
     savedFile.fileHash
   );
   if (duplicateReason) {
+    await deleteReceiptFileSafe(savedFile.filePath);
     return NextResponse.json({ error: duplicateReason }, { status: 409 });
   }
 
-  const created = await prisma.$transaction(async (tx) => {
-    const rec = await tx.purchaseReceipt.create({
-      data: {
-        customerId,
-        imageUrl: "",
-        filePath: savedFile.filePath,
-        fileMimeType: savedFile.fileMimeType,
-        fileHash: savedFile.fileHash,
-        billNumber,
-        purchaseDate: new Date(purchaseDateRaw),
-        claimedAmount: Math.round(claimedAmount * 100) / 100,
-        status: "PENDING",
-        uploadedByRole: isAdmin ? "ADMIN" : "CUSTOMER",
-        uploadedById: session.user.id,
+  try {
+    const created = await prisma.$transaction(async (tx) => {
+      const rec = await tx.purchaseReceipt.create({
+        data: {
+          customerId,
+          imageUrl: "",
+          filePath: savedFile.filePath,
+          fileMimeType: savedFile.fileMimeType,
+          fileHash: savedFile.fileHash,
+          billNumber,
+          purchaseDate: new Date(purchaseDateRaw),
+          claimedAmount: Math.round(claimedAmount * 100) / 100,
+          customerNote: customerNote || null,
+          attemptCount: 1,
+          status: "PENDING",
+          uploadedByRole: isAdmin ? "ADMIN" : "CUSTOMER",
+          uploadedById: session.user.id,
+        },
+      });
+      return tx.purchaseReceipt.update({
+        where: { id: rec.id },
+        data: { imageUrl: `/api/rewards/receipts/${rec.id}/file` },
+      });
+    });
+
+    await logAudit({
+      userId: session.user.id,
+      userName: session.user.name || customerName,
+      action: "RECEIPT_UPLOAD",
+      entity: "PurchaseReceipt",
+      entityId: created.id,
+      details: `${isAdmin ? "Admin" : "Customer"} uploaded receipt #${billNumber} (₹${claimedAmount}) for ${customerName}`,
+    });
+
+    return NextResponse.json(
+      { receipt: serializeDecimals(created) },
+      { status: 201 }
+    );
+  } catch (err) {
+    await deleteReceiptFileSafe(savedFile.filePath);
+    return NextResponse.json(
+      {
+        error:
+          err instanceof Error ? err.message : "Failed to save receipt record",
       },
-    });
-    return tx.purchaseReceipt.update({
-      where: { id: rec.id },
-      data: { imageUrl: `/api/rewards/receipts/${rec.id}/file` },
-    });
-  });
-
-  await logAudit({
-    userId: session.user.id,
-    userName: session.user.name || customerName,
-    action: "RECEIPT_UPLOAD",
-    entity: "PurchaseReceipt",
-    entityId: created.id,
-    details: `${isAdmin ? "Admin" : "Customer"} uploaded receipt #${billNumber} (₹${claimedAmount}) for ${customerName}`,
-  });
-
-  return NextResponse.json(
-    { receipt: serializeDecimals(created) },
-    { status: 201 }
-  );
+      { status: 500 }
+    );
+  }
 }

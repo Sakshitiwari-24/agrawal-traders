@@ -1,4 +1,7 @@
-import React from "react";
+"use client";
+
+import React, { useEffect, useMemo, useState } from "react";
+import { useSession } from "next-auth/react";
 import { AppShell, type NavLinkItem } from "@/components/app-shell/AppShell";
 
 const ADMIN_NAV: NavLinkItem[] = [
@@ -38,13 +41,6 @@ const ADMIN_NAV: NavLinkItem[] = [
     roles: ["ADMIN"],
   },
   {
-    href: "/admin/suppliers",
-    label: "Suppliers",
-    labelKey: "nav_suppliers",
-    icon: "suppliers",
-    roles: ["ADMIN"],
-  },
-  {
     href: "/admin/customers",
     label: "Customers",
     labelKey: "nav_customers",
@@ -63,13 +59,6 @@ const ADMIN_NAV: NavLinkItem[] = [
     label: "Redeem",
     labelKey: "nav_redeem",
     icon: "rewards",
-    roles: ["ADMIN"],
-  },
-  {
-    href: "/admin/reports",
-    label: "Reports",
-    labelKey: "nav_reports",
-    icon: "reports",
     roles: ["ADMIN"],
   },
   {
@@ -100,11 +89,40 @@ export default function AdminLayout({
 }: {
   children: React.ReactNode;
 }) {
+  const { data: session } = useSession();
+  const [pendingReceipts, setPendingReceipts] = useState(0);
+
+  useEffect(() => {
+    if (session?.user?.role !== "ADMIN") return;
+    let active = true;
+    fetch("/api/rewards/receipts?status=PENDING")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (active && Array.isArray(d?.receipts)) {
+          setPendingReceipts(d.receipts.length);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [session?.user?.role]);
+
+  const navItems = useMemo(
+    () =>
+      ADMIN_NAV.map((item) =>
+        item.href === "/admin/rewards"
+          ? { ...item, badgeCount: pendingReceipts }
+          : item
+      ),
+    [pendingReceipts]
+  );
+
   return (
     <AppShell
       roleTitle="Admin & POS Portal"
       roleTitleKey="portal_admin"
-      navItems={ADMIN_NAV}
+      navItems={navItems}
     >
       {children}
     </AppShell>

@@ -35,6 +35,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/primitives";
+import { toCsvCell } from "@/lib/csv";
 import { formatINR } from "@/lib/utils";
 
 interface InvoiceItemRow {
@@ -388,32 +389,37 @@ export default function BillingHistoryPage() {
 
   const handleExportCsv = () => {
     const header =
-      "InvoiceNumber,Date,Source,Customer,Phone,PaymentMode,Status,Subtotal,GST,GrandTotal,PaidAmount";
-    const rows = invoices.map((i) =>
-      [
-        i.invoiceNumber,
-        i.createdAt,
-        i.source ?? "BILLING",
-        `"${i.customerName.replace(/"/g, '""')}"`,
-        i.customerPhone ?? "",
-        i.paymentMode,
-        i.deletedAt ? "DELETED" : i.status,
+      "InvoiceNumber,Date,Source,Customer,Phone,PaymentMode,Status,Subtotal,TaxableAmount,CGST,SGST,TotalGST,GrandTotal,PaidAmount";
+    const rows = invoices.map((i) => {
+      const taxable = Number(i.subtotal) - Number(i.discountAmount ?? 0);
+      const halfGst = Math.round((Number(i.gstAmount) / 2) * 100) / 100;
+      return [
+        toCsvCell(i.invoiceNumber),
+        toCsvCell(i.createdAt),
+        toCsvCell(i.source ?? "BILLING"),
+        toCsvCell(i.customerName),
+        toCsvCell(i.customerPhone ?? ""),
+        toCsvCell(i.paymentMode),
+        toCsvCell(i.deletedAt ? "DELETED" : i.status),
         i.subtotal,
+        Math.max(0, Math.round(taxable * 100) / 100),
+        halfGst,
+        halfGst,
         i.gstAmount,
         i.grandTotal,
         i.paidAmount,
-      ].join(",")
-    );
+      ].join(",");
+    });
     const blob = new Blob([header + "\n" + rows.join("\n")], {
       type: "text/csv;charset=utf-8;",
     });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `sales-history-page-${page}.csv`;
+    a.download = `sales-gst-history-page-${page}.csv`;
     a.click();
     URL.revokeObjectURL(url);
-    toast("Sales CSV exported!", "info");
+    toast("Sales & GST CSV exported!", "info");
   };
 
   const totalPages = Math.max(1, Math.ceil(totalCount / pageSize));

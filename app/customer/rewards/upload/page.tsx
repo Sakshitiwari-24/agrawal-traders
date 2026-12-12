@@ -36,7 +36,11 @@ interface ReceiptRow {
 }
 
 async function compressImageIfNeeded(file: File): Promise<File> {
-  if (file.type !== "image/jpeg" && file.type !== "image/png") {
+  if (
+    file.type !== "image/jpeg" &&
+    file.type !== "image/png" &&
+    file.type !== "image/webp"
+  ) {
     return file;
   }
 
@@ -59,7 +63,12 @@ async function compressImageIfNeeded(file: File): Promise<File> {
         return;
       }
       ctx.drawImage(img, 0, 0, w, h);
-      const outType = file.type === "image/png" ? "image/png" : "image/jpeg";
+      const outType =
+        file.type === "image/png"
+          ? "image/png"
+          : file.type === "image/webp"
+          ? "image/webp"
+          : "image/jpeg";
       canvas.toBlob(
         (blob) => {
           if (!blob || blob.size >= file.size) {
@@ -93,6 +102,7 @@ export default function UploadReceiptPage() {
     new Date().toISOString().slice(0, 10)
   );
   const [claimedAmount, setClaimedAmount] = useState("");
+  const [customerNote, setCustomerNote] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
 
@@ -128,25 +138,41 @@ export default function UploadReceiptPage() {
     const rawFile = e.target.files?.[0];
     if (!rawFile) return;
 
-    const allowed = ["image/jpeg", "image/png", "application/pdf"];
-    if (!allowed.includes(rawFile.type)) {
-      setError("Only JPG, PNG, or PDF files are allowed.");
+    const allowed = [
+      "image/jpeg",
+      "image/jpg",
+      "image/png",
+      "image/webp",
+      "application/pdf",
+    ];
+    const hasAllowedExt = /\.(jpe?g|png|webp|pdf)$/i.test(rawFile.name);
+    if ((rawFile.type && !allowed.includes(rawFile.type)) || (!rawFile.type && !hasAllowedExt)) {
+      const msg = "Only JPG, PNG, WEBP, or PDF files are allowed.";
+      setError(msg);
+      toast(msg, "error");
+      e.target.value = "";
       return;
     }
     if (rawFile.size > 5 * 1024 * 1024) {
-      setError("File must be 5 MB or smaller.");
+      const msg = "File must be 5 MB or smaller.";
+      setError(msg);
+      toast(msg, "error");
+      e.target.value = "";
       return;
     }
 
     const processed = await compressImageIfNeeded(rawFile);
     if (processed.size > 5 * 1024 * 1024) {
-      setError("Compressed file still exceeds 5 MB limit.");
+      const msg = "Compressed file still exceeds 5 MB limit.";
+      setError(msg);
+      toast(msg, "error");
+      e.target.value = "";
       return;
     }
 
     setSelectedFile(processed);
     if (previewUrl) URL.revokeObjectURL(previewUrl);
-    if (processed.type !== "application/pdf") {
+    if (processed.type !== "application/pdf" && !/\.pdf$/i.test(processed.name)) {
       setPreviewUrl(URL.createObjectURL(processed));
     } else {
       setPreviewUrl(null);
@@ -157,7 +183,9 @@ export default function UploadReceiptPage() {
     e.preventDefault();
     setError("");
     if (!selectedFile) {
-      setError("Please select a receipt photo or PDF.");
+      const msg = "Please select a receipt photo or PDF.";
+      setError(msg);
+      toast(msg, "error");
       return;
     }
 
@@ -168,6 +196,7 @@ export default function UploadReceiptPage() {
       fd.append("billNumber", billNumber.trim());
       fd.append("purchaseDate", purchaseDate);
       fd.append("claimedAmount", claimedAmount);
+      if (customerNote.trim()) fd.append("customerNote", customerNote.trim());
 
       const res = await fetch("/api/rewards/receipts", {
         method: "POST",
@@ -175,7 +204,7 @@ export default function UploadReceiptPage() {
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        const msg = data.error || "Failed to upload receipt";
+        const msg = data.error || `Upload failed (HTTP ${res.status})`;
         setError(msg);
         toast(msg, "error");
         return;
@@ -187,7 +216,13 @@ export default function UploadReceiptPage() {
       setPreviewUrl(null);
       setBillNumber("");
       setClaimedAmount("");
+      setCustomerNote("");
       await loadReceipts();
+    } catch (err) {
+      const msg =
+        err instanceof Error ? err.message : "Network error while uploading receipt";
+      setError(msg);
+      toast(msg, "error");
     } finally {
       setSubmitting(false);
     }
@@ -251,7 +286,7 @@ export default function UploadReceiptPage() {
                 </label>
                 <input
                   type="file"
-                  accept="image/jpeg,image/png,application/pdf"
+                  accept="image/jpeg,image/png,image/webp,application/pdf"
                   onChange={handleFileChange}
                   className="block w-full text-xs text-slate-600 file:mr-3 file:py-2 file:px-3 file:rounded-lg file:border-0 file:bg-primary-50 file:text-primary-900 file:font-semibold hover:file:bg-primary-100"
                 />
@@ -321,6 +356,17 @@ export default function UploadReceiptPage() {
                     placeholder="e.g. 4500"
                   />
                 </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Note (optional)
+                </label>
+                <Input
+                  value={customerNote}
+                  onChange={(e) => setCustomerNote(e.target.value)}
+                  placeholder="Optional note for store reviewer"
+                />
               </div>
 
               <Button

@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { Prisma } from "@prisma/client";
 import { logAudit } from "@/lib/audit";
@@ -15,7 +15,12 @@ import {
 type DbClient = Prisma.TransactionClient | typeof prisma;
 
 const RECEIPTS_ROOT = path.join(process.cwd(), "private_uploads", "receipts");
-const ALLOWED_MIME = new Set(["image/jpeg", "image/png", "application/pdf"]);
+const ALLOWED_MIME = new Set([
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+  "application/pdf",
+]);
 const MAX_RECEIPT_BYTES = 5 * 1024 * 1024;
 
 export async function getOrCreateRewardSettings(
@@ -214,23 +219,29 @@ export async function resolveCustomerForUser(user: {
   return null;
 }
 
-function verifyMagicBytes(mime: string, buf: Buffer): boolean {
-  if (buf.length < 4) return false;
-  if (mime === "image/jpeg") {
-    return buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff;
+function detectMimeFromMagicBytes(buf: Buffer): string | null {
+  if (buf.length < 12) return null;
+  if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) {
+    return "image/jpeg";
   }
-  if (mime === "image/png") {
-    return (
-      buf[0] === 0x89 &&
-      buf[1] === 0x50 &&
-      buf[2] === 0x4e &&
-      buf[3] === 0x47
-    );
+  if (
+    buf[0] === 0x89 &&
+    buf[1] === 0x50 &&
+    buf[2] === 0x4e &&
+    buf[3] === 0x47
+  ) {
+    return "image/png";
   }
-  if (mime === "application/pdf") {
-    return buf.subarray(0, 4).toString("ascii") === "%PDF";
+  if (
+    buf.subarray(0, 4).toString("ascii") === "RIFF" &&
+    buf.subarray(8, 12).toString("ascii") === "WEBP"
+  ) {
+    return "image/webp";
   }
-  return false;
+  if (buf.subarray(0, 4).toString("ascii") === "%PDF") {
+    return "application/pdf";
+  }
+  return null;
 }
 
 export async function validateAndSaveReceiptFile(file: File): Promise<{
@@ -238,23 +249,31 @@ export async function validateAndSaveReceiptFile(file: File): Promise<{
   fileMimeType: string;
   fileHash: string;
 }> {
-  if (!ALLOWED_MIME.has(file.type)) {
-    throw new Error("Only JPG, PNG, and PDF files are allowed.");
-  }
   if (file.size <= 0 || file.size > MAX_RECEIPT_BYTES) {
     throw new Error("File size must be between 1 byte and 5 MB.");
   }
 
   const buffer = Buffer.from(await file.arrayBuffer());
-  if (!verifyMagicBytes(file.type, buffer)) {
-    throw new Error("File content does not match its declared JPG/PNG/PDF type.");
+  const detectedMime = detectMimeFromMagicBytes(buffer);
+  if (!detectedMime || !ALLOWED_MIME.has(detectedMime)) {
+    throw new Error("Only valid JPG, PNG, WEBP, or PDF files are allowed.");
+  }
+  if (
+    file.type &&
+    file.type !== "application/octet-stream" &&
+    file.type !== "image/jpg" &&
+    file.type !== detectedMime
+  ) {
+    throw new Error("File content does not match its declared JPG/PNG/WEBP/PDF type.");
   }
 
   const fileHash = crypto.createHash("sha256").update(buffer).digest("hex");
   const ext =
-    file.type === "image/png"
+    detectedMime === "image/png"
       ? ".png"
-      : file.type === "application/pdf"
+      : detectedMime === "image/webp"
+      ? ".webp"
+      : detectedMime === "application/pdf"
       ? ".pdf"
       : ".jpg";
 
@@ -265,9 +284,19 @@ export async function validateAndSaveReceiptFile(file: File): Promise<{
 
   return {
     filePath: filename,
-    fileMimeType: file.type,
+    fileMimeType: detectedMime,
     fileHash,
   };
+}
+
+export async function deleteReceiptFileSafe(storedRelativeName: string | null | undefined) {
+  if (!storedRelativeName) return;
+  try {
+    const absPath = resolveSafeReceiptAbsPath(storedRelativeName);
+    await unlink(absPath);
+  } catch {
+    // Ignore if already removed
+  }
 }
 
 export function resolveSafeReceiptAbsPath(storedRelativeName: string): string {
@@ -279,12 +308,14 @@ export async function checkReceiptDuplicate(
   customerId: string,
   billNumber: string,
   claimedAmount: number,
-  fileHash: string
+  fileHash: string,
+  excludeReceiptId?: string
 ): Promise<string | null> {
   const hashHit = await prisma.purchaseReceipt.findFirst({
     where: {
       fileHash,
       status: { in: ["PENDING", "APPROVED"] },
+      ...(excludeReceiptId ? { id: { not: excludeReceiptId } } : {}),
     },
     select: { id: true, billNumber: true },
   });
@@ -302,6 +333,7 @@ export async function checkReceiptDuplicate(
         lte: claimedAmount + 0.01,
       },
       status: { in: ["PENDING", "APPROVED"] },
+      ...(excludeReceiptId ? { id: { not: excludeReceiptId } } : {}),
     },
     select: { id: true, status: true },
   });

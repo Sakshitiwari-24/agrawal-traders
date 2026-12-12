@@ -9,7 +9,7 @@ import {
 } from "@/lib/rewards-server";
 
 export async function GET(
-  _request: Request,
+  request: Request,
   context: { params: Promise<{ id: string }> }
 ) {
   const session = await getServerSession(authOptions);
@@ -44,6 +44,8 @@ export async function GET(
     }
   }
 
+  const download = new URL(request.url).searchParams.get("download") === "1";
+
   try {
     const absPath = resolveSafeReceiptAbsPath(receipt.filePath);
     const bytes = await readFile(absPath);
@@ -51,7 +53,7 @@ export async function GET(
       status: 200,
       headers: {
         "Content-Type": receipt.fileMimeType || "application/octet-stream",
-        "Content-Disposition": `inline; filename="receipt-${receipt.billNumber.replace(/[^a-zA-Z0-9_-]/g, "")}"`,
+        "Content-Disposition": `${download ? "attachment" : "inline"}; filename="receipt-${receipt.billNumber.replace(/[^a-zA-Z0-9_-]/g, "")}"`,
         "X-Content-Type-Options": "nosniff",
         "Cache-Control": "private, no-store",
       },

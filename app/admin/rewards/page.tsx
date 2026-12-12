@@ -4,9 +4,11 @@ import React, { Suspense, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
+  Archive,
   Award,
   CheckCircle2,
   Clock,
+  Download,
   RefreshCw,
   Save,
   Search,
@@ -53,6 +55,9 @@ interface ReceiptQueueRow {
   status: "PENDING" | "APPROVED" | "REJECTED";
   rejectionReason: string | null;
   uploadedByRole: string;
+  attemptCount?: number;
+  lastEditedAt?: string | null;
+  customerNote?: string | null;
   imageUrl: string;
   fileMimeType: string;
   createdAt: string;
@@ -412,7 +417,28 @@ function AdminRewardsContent() {
         <Card>
           <CardHeader className="flex flex-wrap items-center justify-between gap-3">
             <CardTitle>Receipt Upload Queue ({receipts.length})</CardTitle>
-            <div className="flex flex-wrap gap-1.5">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <a
+                href={`/api/rewards/export?type=receipts&format=csv&status=${queueFilter}&q=${encodeURIComponent(debouncedQ)}`}
+              >
+                <Button size="sm" variant="outline">
+                  <Download className="w-3.5 h-3.5" /> CSV
+                </Button>
+              </a>
+              <a
+                href={`/api/rewards/export?type=receipts&format=xlsx&status=${queueFilter}&q=${encodeURIComponent(debouncedQ)}`}
+              >
+                <Button size="sm" variant="outline">
+                  <Download className="w-3.5 h-3.5" /> XLSX
+                </Button>
+              </a>
+              <a
+                href={`/api/rewards/export?type=zip&status=${queueFilter}&q=${encodeURIComponent(debouncedQ)}`}
+              >
+                <Button size="sm" variant="outline">
+                  <Archive className="w-3.5 h-3.5" /> Download ZIP
+                </Button>
+              </a>
               {(["PENDING", "APPROVED", "REJECTED", "ALL"] as const).map(
                 (st) => (
                   <Button
@@ -462,6 +488,13 @@ function AdminRewardsContent() {
                         <div className="text-[11px] text-slate-400">
                           {r.customer.phone} • Bal: {r.customer.rewardAccount?.pointsBalance ?? 0} pts • {r.uploadedByRole}
                         </div>
+                        {((r.attemptCount ?? 1) > 1 || r.lastEditedAt) && (
+                          <div className="mt-1">
+                            <Badge variant="info">
+                              Edited / Re-uploaded (Attempt #{r.attemptCount ?? 2})
+                            </Badge>
+                          </div>
+                        )}
                       </TableCell>
                       <TableCell className="font-mono text-xs font-semibold">
                         {r.billNumber}
@@ -487,7 +520,14 @@ function AdminRewardsContent() {
                             ` (+${r.pointsAwarded ?? 0} pts)`}
                         </Badge>
                       </TableCell>
-                      <TableCell className="text-right">
+                      <TableCell className="text-right whitespace-nowrap space-x-1.5">
+                        <a
+                          href={`${r.imageUrl}?download=1`}
+                          title="Download receipt file"
+                          className="inline-flex items-center justify-center rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                        >
+                          <Download className="w-3.5 h-3.5" />
+                        </a>
                         <Button
                           size="sm"
                           variant={r.status === "PENDING" ? "accent" : "outline"}
@@ -507,8 +547,24 @@ function AdminRewardsContent() {
 
       {tab === "customers" && (
         <Card>
-          <CardHeader>
+          <CardHeader className="flex flex-wrap items-center justify-between gap-2">
             <CardTitle>REGULAR Customers &amp; Points Balances</CardTitle>
+            <div className="flex gap-2">
+              <a
+                href={`/api/rewards/export?type=customers&format=csv&q=${encodeURIComponent(debouncedQ)}`}
+              >
+                <Button size="sm" variant="outline">
+                  <Download className="w-3.5 h-3.5" /> Export CSV
+                </Button>
+              </a>
+              <a
+                href={`/api/rewards/export?type=customers&format=xlsx&q=${encodeURIComponent(debouncedQ)}`}
+              >
+                <Button size="sm" variant="outline">
+                  <Download className="w-3.5 h-3.5" /> Export XLSX
+                </Button>
+              </a>
+            </div>
           </CardHeader>
           <CardContent className="p-0">
             <Table>
@@ -591,17 +647,26 @@ function AdminRewardsContent() {
         <Card>
           <CardHeader className="flex flex-wrap items-center justify-between gap-2">
             <CardTitle>Rewards Transaction Ledger</CardTitle>
-            <Select
-              value={ledgerType}
-              onChange={(e) => setLedgerType(e.target.value)}
-              className="w-44"
-            >
-              <option value="ALL">All Types</option>
-              <option value="EARN">EARN</option>
-              <option value="REDEEM">REDEEM</option>
-              <option value="ADJUST">ADJUST</option>
-              <option value="EXPIRE">EXPIRE</option>
-            </Select>
+            <div className="flex flex-wrap items-center gap-2">
+              <a
+                href={`/api/rewards/export?type=ledger&format=csv&ledgerType=${ledgerType}&q=${encodeURIComponent(debouncedQ)}`}
+              >
+                <Button size="sm" variant="outline">
+                  <Download className="w-3.5 h-3.5" /> Export CSV
+                </Button>
+              </a>
+              <Select
+                value={ledgerType}
+                onChange={(e) => setLedgerType(e.target.value)}
+                className="w-44"
+              >
+                <option value="ALL">All Types</option>
+                <option value="EARN">EARN</option>
+                <option value="REDEEM">REDEEM</option>
+                <option value="ADJUST">ADJUST</option>
+                <option value="EXPIRE">EXPIRE</option>
+              </Select>
+            </div>
           </CardHeader>
           <CardContent className="p-0">
             <Table>

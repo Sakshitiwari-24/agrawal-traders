@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
+import { sanitizeSpreadsheetCell, toCsvCell } from "../lib/csv";
 import { calculateQuotationTotals, round2 } from "../lib/quotation";
+import { buildZipBuffer } from "../lib/zip";
 import {
   calculateEarnedPoints,
   calculateRedemptionDiscount,
@@ -97,6 +99,27 @@ import {
   assert.equal(initialEarned, 25);
   assert.equal(editedEarned, 18);
   assert.equal(editedEarned - initialEarned, -7);
+}
+
+// 5. Spreadsheet formula-injection sanitization (Tasks E, F, G)
+{
+  assert.equal(sanitizeSpreadsheetCell("=CMD()"), "'=CMD()");
+  assert.equal(sanitizeSpreadsheetCell("+1+1"), "'+1+1");
+  assert.equal(sanitizeSpreadsheetCell("-2+3"), "'-2+3");
+  assert.equal(sanitizeSpreadsheetCell("@SUM(A1)"), "'@SUM(A1)");
+  assert.equal(sanitizeSpreadsheetCell("Normal Text"), "Normal Text");
+  assert.equal(toCsvCell("=1+1,test"), "\"'=1+1,test\"");
+}
+
+// 6. Pure-Node ZIP archive builder integrity (Task G)
+{
+  const zip = buildZipBuffer([
+    { name: "receipt1.txt", data: Buffer.from("hello-receipt", "utf8") },
+  ]);
+  // Starts with PK\x03\x04 local header
+  assert.equal(zip.readUInt32LE(0), 0x04034b50);
+  // Contains EOCD signature PK\x05\x06 at end - 22
+  assert.equal(zip.readUInt32LE(zip.length - 22), 0x06054b50);
 }
 
 console.log("All Phase 2 & 3 invariant assertions passed!");

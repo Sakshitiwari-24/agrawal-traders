@@ -6,13 +6,13 @@ Production-ready web application for **Agrawal Traders** (Hardware & Sanitarywar
 
 ## Modules
 - **Authentication & Roles:** `ADMIN`, `CASHIER`, `CUSTOMER` with route & API middleware protection.
-- **Inventory (`/admin/inventory`):** Unified Products, Brands, and Categories tabs (`?tab=products|brands|categories`) with image upload and safe-delete checks.
-- **Stock (`/admin/stock`):** Movement-derived stock (`IN` / `OUT` / `ADJUST`), Stock In, manual Stock Adjustment with reason, and product movement history.
+- **Inventory (`/admin/inventory`):** Unified Products, Brands, and Categories tabs (`?tab=products|brands|categories`) with image upload, safe-delete checks, and CSV/XLSX Import & Export.
+- **Stock (`/admin/stock`):** Movement-derived stock (`IN` / `OUT` / `ADJUST`), Stock In, manual Stock Adjustment with reason, product movement history, and Stock Summary CSV export.
 - **Quotations (`/admin/quotations`):** Single or brand-split quotations, revisions, printable PDF, WhatsApp share, and 1-click **Convert to Sale**.
-- **POS & Sales History (`/admin/pos`, `/admin/billing`, `/admin/billing/history`):** GST billing, offline POS queue, Add Sale, Admin-only Edit (stock & rewards delta reconciliation), Soft Delete with mandatory reason, and Restore.
-- **Customers & Rewards (`/admin/customers`, `/admin/rewards`, `/admin/rewards/redeem`):** `REGULAR` (loyalty points, receipt upload, point redemption requests with reservation ledger), `OTHER`, and `DEALER` (trade discount & credit limit).
-- **Customer Portal (`/customer`):** Read-only catalogue, calculators, enquiries, receipt uploads, and reward redemption requests (`REGULAR` only).
-- **Reports (`/admin/reports`) & Health (`/api/health`):** Sales, GST summary, top products, stock valuation, and rewards CSV exports (automatically excluding soft-deleted sales).
+- **POS & Sales History (`/admin/pos`, `/admin/billing`, `/admin/billing/history`):** GST billing, offline POS queue, Add Sale, Admin-only Edit (stock & rewards delta reconciliation), Soft Delete with mandatory reason, Restore, and Sales/GST CSV export.
+- **Customers & Rewards (`/admin/customers`, `/admin/rewards`, `/admin/rewards/redeem`):** `REGULAR` (loyalty points, receipt upload/edit/withdraw, point redemption requests with reservation ledger, CSV/XLSX/ZIP exports), `OTHER`, and `DEALER` (trade discount & credit limit).
+- **Customer Portal (`/customer`):** Read-only catalogue, calculators, enquiries, receipt uploads & management, and reward redemption requests (`REGULAR` only).
+- **Health (`/api/health`):** Production readiness & database health check.
 
 ## Run Locally
 ```bash

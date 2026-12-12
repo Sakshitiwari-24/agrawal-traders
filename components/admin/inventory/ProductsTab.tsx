@@ -3,6 +3,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
+  Download,
   FolderTree,
   ImagePlus,
   Package,
@@ -11,6 +12,7 @@ import {
   Search,
   Tag,
   Trash2,
+  Upload,
 } from "lucide-react";
 import {
   Button,
@@ -108,6 +110,121 @@ export function ProductsTab({
   const [deleteTarget, setDeleteTarget] = useState<ProductRow | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [bannerMsg, setBannerMsg] = useState("");
+
+  // Import / Export Dialog
+  const [importOpen, setImportOpen] = useState(false);
+  const [importFile, setImportFile] = useState<File | null>(null);
+  const [importLoading, setImportLoading] = useState(false);
+  const [importError, setImportError] = useState("");
+  const [importPreview, setImportPreview] = useState<{
+    totalRows: number;
+    validCount: number;
+    errorCount: number;
+    preview: {
+      rowNumber: number;
+      sku: string;
+      name: string;
+      category: string;
+      sellingPrice: number;
+      openingStock: number;
+      errors: string[];
+    }[];
+    errors: { rowNumber: number; sku: string; name: string; errors: string[] }[];
+  } | null>(null);
+  const [importResult, setImportResult] = useState<{
+    created: number;
+    updated: number;
+    skipped: number;
+    failed: number;
+    errors: { rowNumber: number; sku: string; name: string; errors: string[] }[];
+  } | null>(null);
+
+  const exportUrl = (format: "csv" | "xlsx") => {
+    const params = new URLSearchParams({ format });
+    if (query.trim()) params.set("q", query.trim());
+    if (categoryFilter) params.set("categoryId", categoryFilter);
+    if (brandFilter) params.set("brandId", brandFilter);
+    if (statusFilter === "active") params.set("includeInactive", "false");
+    return `/api/products/export?${params.toString()}`;
+  };
+
+  const handlePreviewImport = async () => {
+    if (!importFile) {
+      setImportError("Please select a .csv or .xlsx file.");
+      return;
+    }
+    setImportLoading(true);
+    setImportError("");
+    setImportResult(null);
+    try {
+      const fd = new FormData();
+      fd.append("file", importFile);
+      fd.append("mode", "preview");
+      const res = await fetch("/api/products/import", {
+        method: "POST",
+        body: fd,
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setImportError(json.error || "Preview failed");
+        return;
+      }
+      setImportPreview(json);
+    } catch {
+      setImportError("Network error while validating import file.");
+    } finally {
+      setImportLoading(false);
+    }
+  };
+
+  const handleCommitImport = async () => {
+    if (!importFile) return;
+    setImportLoading(true);
+    setImportError("");
+    try {
+      const fd = new FormData();
+      fd.append("file", importFile);
+      fd.append("mode", "commit");
+      const res = await fetch("/api/products/import", {
+        method: "POST",
+        body: fd,
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setImportError(json.error || "Import failed");
+        return;
+      }
+      setImportResult(json);
+      setImportPreview(null);
+      setBannerMsg(
+        `Import complete: ${json.created} created, ${json.updated} updated, ${json.failed} failed.`
+      );
+      await loadAll();
+    } catch {
+      setImportError("Network error while importing products.");
+    } finally {
+      setImportLoading(false);
+    }
+  };
+
+  const downloadErrorCsv = (
+    errors: { rowNumber: number; sku: string; name: string; errors: string[] }[]
+  ) => {
+    const header = "RowNumber,SKU,Name,Errors\n";
+    const body = errors
+      .map(
+        (e) =>
+          `${e.rowNumber},"${e.sku.replace(/"/g, '""')}","${e.name.replace(/"/g, '""')}","${e.errors.join("; ").replace(/"/g, '""')}"`
+      )
+      .join("\n");
+    const blob = new Blob([header + body], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "product-import-errors.csv";
+    a.click();
+    URL.revokeObjectURL(url);
+  };
 
   const loadAll = async () => {
     setLoading(true);
@@ -345,6 +462,32 @@ export function ProductsTab({
               </Button>
             </>
           )}
+          <a href={exportUrl("csv")}>
+            <Button variant="outline" size="sm">
+              <Download className="w-4 h-4" />
+              <span>Export CSV</span>
+            </Button>
+          </a>
+          <a href={exportUrl("xlsx")}>
+            <Button variant="outline" size="sm">
+              <Download className="w-4 h-4" />
+              <span>Export XLSX</span>
+            </Button>
+          </a>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              setImportOpen(true);
+              setImportFile(null);
+              setImportPreview(null);
+              setImportResult(null);
+              setImportError("");
+            }}
+          >
+            <Upload className="w-4 h-4" />
+            <span>Import</span>
+          </Button>
           <Button onClick={openAdd}>
             <Plus className="w-4 h-4" />
             <span>Add Product</span>
@@ -852,6 +995,159 @@ export function ProductsTab({
             </div>
           </div>
         )}
+      </Dialog>
+
+      {/* Bulk Import Products Dialog */}
+      <Dialog
+        open={importOpen}
+        onClose={() => setImportOpen(false)}
+        title="Import Products (CSV / XLSX)"
+        maxWidth="max-w-3xl"
+      >
+        <div className="space-y-4 text-sm">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-50 border border-slate-200 p-3 text-xs text-slate-600">
+            <div>
+              Match existing products by <strong>SKU</strong> (updates) or create new.
+              Missing Categories/Brands are auto-created (case-insensitive). Opening stock
+              creates Stock Movements. Max 5 MB / 5,000 rows.
+            </div>
+            <a
+              href="/api/products/import?template=1"
+              className="font-semibold text-primary-800 hover:underline whitespace-nowrap"
+            >
+              Download Sample Template (CSV)
+            </a>
+          </div>
+
+          {importError && (
+            <div className="rounded-lg bg-rose-50 border border-rose-200 p-2.5 text-xs text-rose-700 font-medium">
+              {importError}
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-center gap-3">
+            <input
+              type="file"
+              accept=".csv,.xlsx,.xls"
+              onChange={(e) => {
+                setImportFile(e.target.files?.[0] || null);
+                setImportPreview(null);
+                setImportResult(null);
+                setImportError("");
+              }}
+              className="text-xs text-slate-600"
+            />
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={!importFile || importLoading}
+              onClick={handlePreviewImport}
+            >
+              {importLoading ? "Validating..." : "Preview & Validate"}
+            </Button>
+          </div>
+
+          {importPreview && (
+            <div className="space-y-3">
+              <div className="flex flex-wrap gap-3 text-xs">
+                <span className="px-2.5 py-1 rounded-full bg-slate-100 font-semibold">
+                  Total: {importPreview.totalRows}
+                </span>
+                <span className="px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 font-semibold">
+                  Valid: {importPreview.validCount}
+                </span>
+                <span className="px-2.5 py-1 rounded-full bg-rose-50 text-rose-700 font-semibold">
+                  Errors: {importPreview.errorCount}
+                </span>
+              </div>
+
+              <div className="max-h-64 overflow-auto border border-slate-200 rounded-xl">
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Row</TableHead>
+                      <TableHead>SKU</TableHead>
+                      <TableHead>Name</TableHead>
+                      <TableHead>Category</TableHead>
+                      <TableHead className="text-right">Price</TableHead>
+                      <TableHead className="text-right">Stock</TableHead>
+                      <TableHead>Validation</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {importPreview.preview.map((r) => (
+                      <TableRow
+                        key={r.rowNumber}
+                        className={r.errors.length > 0 ? "bg-rose-50/70" : ""}
+                      >
+                        <TableCell className="text-xs">{r.rowNumber}</TableCell>
+                        <TableCell className="font-mono text-xs">{r.sku}</TableCell>
+                        <TableCell className="text-xs">{r.name}</TableCell>
+                        <TableCell className="text-xs">{r.category}</TableCell>
+                        <TableCell className="text-right text-xs">
+                          {r.sellingPrice}
+                        </TableCell>
+                        <TableCell className="text-right text-xs">
+                          {r.openingStock}
+                        </TableCell>
+                        <TableCell className="text-xs">
+                          {r.errors.length === 0 ? (
+                            <span className="text-emerald-700 font-semibold">OK</span>
+                          ) : (
+                            <span className="text-rose-700 font-medium">
+                              {r.errors.join(", ")}
+                            </span>
+                          )}
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </div>
+
+              <div className="flex justify-end gap-2">
+                {importPreview.errors.length > 0 && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => downloadErrorCsv(importPreview.errors)}
+                  >
+                    Download Error CSV
+                  </Button>
+                )}
+                <Button
+                  size="sm"
+                  disabled={importPreview.validCount === 0 || importLoading}
+                  onClick={handleCommitImport}
+                >
+                  {importLoading
+                    ? "Importing..."
+                    : `Confirm Import (${importPreview.validCount} valid rows)`}
+                </Button>
+              </div>
+            </div>
+          )}
+
+          {importResult && (
+            <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-4 space-y-2 text-xs text-emerald-900">
+              <p className="font-bold">Import Completed</p>
+              <p>
+                Created: <strong>{importResult.created}</strong> · Updated:{" "}
+                <strong>{importResult.updated}</strong> · Skipped/Failed:{" "}
+                <strong>{importResult.failed}</strong>
+              </p>
+              {importResult.errors.length > 0 && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => downloadErrorCsv(importResult.errors)}
+                >
+                  Download Failed Rows CSV
+                </Button>
+              )}
+            </div>
+          )}
+        </div>
       </Dialog>
     </div>
   );

@@ -8,6 +8,8 @@ import {
   CheckCircle2,
   Clock,
   Gift,
+  Pencil,
+  Trash2,
   TrendingUp,
   Upload,
   XCircle,
@@ -47,6 +49,8 @@ interface ReceiptItem {
   claimedAmount: number;
   approvedAmount: number | null;
   pointsAwarded: number | null;
+  customerNote?: string | null;
+  attemptCount?: number;
   status: "PENDING" | "APPROVED" | "REJECTED";
   rejectionReason: string | null;
   reviewedAt: string | null;
@@ -103,6 +107,17 @@ export default function CustomerRewardsPage() {
   const [redeemPoints, setRedeemPoints] = useState("");
   const [redeemNote, setRedeemNote] = useState("");
   const [submittingRedeem, setSubmittingRedeem] = useState(false);
+
+  // Receipt Edit / Re-upload & Delete state
+  const [editReceipt, setEditReceipt] = useState<ReceiptItem | null>(null);
+  const [editBillNumber, setEditBillNumber] = useState("");
+  const [editDate, setEditDate] = useState("");
+  const [editAmount, setEditAmount] = useState("");
+  const [editNote, setEditNote] = useState("");
+  const [editFile, setEditFile] = useState<File | null>(null);
+  const [savingEdit, setSavingEdit] = useState(false);
+  const [deleteReceipt, setDeleteReceipt] = useState<ReceiptItem | null>(null);
+  const [deletingReceipt, setDeletingReceipt] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -187,6 +202,73 @@ export default function CustomerRewardsPage() {
       load();
     } finally {
       setSubmittingRedeem(false);
+    }
+  };
+
+  const openEditReceipt = (r: ReceiptItem) => {
+    setEditReceipt(r);
+    setEditBillNumber(r.billNumber);
+    setEditDate(new Date(r.purchaseDate).toISOString().slice(0, 10));
+    setEditAmount(String(r.claimedAmount));
+    setEditNote(r.customerNote || "");
+    setEditFile(null);
+  };
+
+  const handleSaveReceiptEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editReceipt) return;
+    setSavingEdit(true);
+    try {
+      const fd = new FormData();
+      fd.append("billNumber", editBillNumber.trim());
+      fd.append("purchaseDate", editDate);
+      fd.append("claimedAmount", editAmount);
+      fd.append("customerNote", editNote.trim());
+      if (editFile) fd.append("file", editFile);
+
+      const res = await fetch(`/api/rewards/receipts/${editReceipt.id}`, {
+        method: "PATCH",
+        body: fd,
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        toast(json.error || "Failed to update receipt", "error");
+        return;
+      }
+      toast(
+        editReceipt.status === "REJECTED"
+          ? "Receipt resubmitted for review!"
+          : "Receipt updated!",
+        "success"
+      );
+      setEditReceipt(null);
+      await load();
+    } catch {
+      toast("Network error while updating receipt", "error");
+    } finally {
+      setSavingEdit(false);
+    }
+  };
+
+  const handleDeleteReceipt = async () => {
+    if (!deleteReceipt) return;
+    setDeletingReceipt(true);
+    try {
+      const res = await fetch(`/api/rewards/receipts/${deleteReceipt.id}`, {
+        method: "DELETE",
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        toast(json.error || "Failed to delete receipt", "error");
+        return;
+      }
+      toast("Receipt deleted.", "success");
+      setDeleteReceipt(null);
+      await load();
+    } catch {
+      toast("Network error while deleting receipt", "error");
+    } finally {
+      setDeletingReceipt(false);
     }
   };
 
@@ -396,6 +478,119 @@ export default function CustomerRewardsPage() {
         </CardContent>
       </Card>
 
+      {/* My Receipts */}
+      <Card>
+        <CardHeader className="flex flex-row items-center justify-between">
+          <CardTitle>My Receipts ({data.receipts.length})</CardTitle>
+          <Link href="/customer/rewards/upload">
+            <Button size="sm" variant="outline">
+              <Upload className="w-3.5 h-3.5" /> Upload New
+            </Button>
+          </Link>
+        </CardHeader>
+        <CardContent className="p-0 overflow-x-auto">
+          {data.receipts.length === 0 ? (
+            <div className="p-6 text-center text-sm text-slate-400">
+              No receipts uploaded yet.
+            </div>
+          ) : (
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Bill #</TableHead>
+                  <TableHead>Date</TableHead>
+                  <TableHead className="text-right">Amount</TableHead>
+                  <TableHead>Status</TableHead>
+                  <TableHead className="text-right">Actions</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {data.receipts.map((r) => {
+                  const locked = r.status === "APPROVED";
+                  return (
+                    <TableRow key={r.id}>
+                      <TableCell className="font-mono text-xs font-semibold">
+                        {r.billNumber}
+                        {(r.attemptCount ?? 1) > 1 && (
+                          <div className="text-[10px] text-primary-700 font-sans">
+                            Attempt #{r.attemptCount}
+                          </div>
+                        )}
+                      </TableCell>
+                      <TableCell className="text-xs text-slate-500 whitespace-nowrap">
+                        {new Date(r.purchaseDate).toLocaleDateString("en-IN")}
+                      </TableCell>
+                      <TableCell className="text-right font-semibold">
+                        {formatINR(r.claimedAmount)}
+                      </TableCell>
+                      <TableCell>
+                        {r.status === "APPROVED" ? (
+                          <Badge variant="success">
+                            Approved (+{r.pointsAwarded ?? 0} pts)
+                          </Badge>
+                        ) : r.status === "REJECTED" ? (
+                          <div>
+                            <Badge variant="danger">Rejected</Badge>
+                            {r.rejectionReason && (
+                              <div className="text-[11px] text-rose-700 mt-0.5">
+                                {r.rejectionReason}
+                              </div>
+                            )}
+                          </div>
+                        ) : (
+                          <Badge variant="warning">Pending</Badge>
+                        )}
+                      </TableCell>
+                      <TableCell className="text-right whitespace-nowrap">
+                        <div className="inline-flex items-center gap-1.5">
+                          <a
+                            href={r.imageUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="text-xs font-semibold text-primary-800 hover:underline mr-1"
+                          >
+                            View
+                          </a>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            disabled={locked}
+                            title={
+                              locked
+                                ? "Approved receipts cannot be edited once points are credited."
+                                : r.status === "REJECTED"
+                                ? "Edit & resubmit for review"
+                                : "Edit or replace receipt image"
+                            }
+                            onClick={() => openEditReceipt(r)}
+                          >
+                            <Pencil className="w-3.5 h-3.5" />
+                            <span>{r.status === "REJECTED" ? "Resubmit" : "Edit"}</span>
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="danger"
+                            disabled={locked}
+                            title={
+                              locked
+                                ? "Approved receipts cannot be deleted once points are credited."
+                                : "Delete receipt"
+                            }
+                            onClick={() => setDeleteReceipt(r)}
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </Button>
+                        </div>
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
+              </TableBody>
+            </Table>
+          )}
+        </CardContent>
+      </Card>
+
       {/* Points Ledger History */}
       <Card>
         <CardHeader>
@@ -517,6 +712,119 @@ export default function CustomerRewardsPage() {
             </Button>
           </div>
         </form>
+      </Dialog>
+
+      {/* Edit / Re-upload Receipt Dialog */}
+      <Dialog
+        open={Boolean(editReceipt)}
+        onClose={() => setEditReceipt(null)}
+        title={
+          editReceipt?.status === "REJECTED"
+            ? "Resubmit Rejected Receipt"
+            : "Edit / Replace Pending Receipt"
+        }
+      >
+        <form onSubmit={handleSaveReceiptEdit} className="space-y-4">
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              Bill / Invoice Number *
+            </label>
+            <Input
+              required
+              value={editBillNumber}
+              onChange={(e) => setEditBillNumber(e.target.value)}
+            />
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Purchase Date *
+              </label>
+              <Input
+                required
+                type="date"
+                value={editDate}
+                onChange={(e) => setEditDate(e.target.value)}
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Bill Amount (₹) *
+              </label>
+              <Input
+                required
+                type="number"
+                min="1"
+                step="0.01"
+                value={editAmount}
+                onChange={(e) => setEditAmount(e.target.value)}
+              />
+            </div>
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              Replace Receipt File (optional, JPG/PNG/WEBP/PDF max 5 MB)
+            </label>
+            <input
+              type="file"
+              accept="image/jpeg,image/png,image/webp,application/pdf"
+              onChange={(e) => setEditFile(e.target.files?.[0] || null)}
+              className="block w-full text-xs text-slate-600"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              Note (optional)
+            </label>
+            <Input
+              value={editNote}
+              onChange={(e) => setEditNote(e.target.value)}
+              placeholder="Optional note"
+            />
+          </div>
+          <div className="flex justify-end gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setEditReceipt(null)}
+            >
+              Cancel
+            </Button>
+            <Button type="submit" disabled={savingEdit}>
+              {savingEdit ? "Saving..." : "Save Changes"}
+            </Button>
+          </div>
+        </form>
+      </Dialog>
+
+      {/* Delete Receipt Confirmation Dialog */}
+      <Dialog
+        open={Boolean(deleteReceipt)}
+        onClose={() => setDeleteReceipt(null)}
+        title="Delete Receipt?"
+      >
+        {deleteReceipt && (
+          <div className="space-y-4">
+            <p className="text-sm text-slate-600">
+              Are you sure you want to delete receipt{" "}
+              <strong>#{deleteReceipt.billNumber}</strong> (
+              {formatINR(deleteReceipt.claimedAmount)})? This removes it from the
+              admin review queue.
+            </p>
+            <div className="flex justify-end gap-2">
+              <Button variant="outline" onClick={() => setDeleteReceipt(null)}>
+                Cancel
+              </Button>
+              <Button
+                variant="danger"
+                disabled={deletingReceipt}
+                onClick={handleDeleteReceipt}
+              >
+                {deletingReceipt ? "Deleting..." : "Confirm Delete"}
+              </Button>
+            </div>
+          </div>
+        )}
       </Dialog>
     </div>
   );
