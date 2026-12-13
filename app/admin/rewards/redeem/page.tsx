@@ -53,6 +53,12 @@ interface RedemptionRow {
     rewardAccount: { pointsBalance: number; lifetimePoints: number } | null;
   };
   fulfilledInvoice: { id: string; invoiceNumber: string } | null;
+  customerStats?: {
+    totalBalance: number;
+    lockedPoints: number;
+    leftPoints: number;
+    usedPoints: number;
+  };
 }
 
 interface RegularCustomerOption {
@@ -103,6 +109,7 @@ function RedeemAdminContent() {
     pendingPoints: 0,
     fulfilledThisMonthCount: 0,
     fulfilledThisMonthPoints: 0,
+    totalPointsUsed: 0,
   });
   const [settings, setSettings] = useState<RewardProgramConfig>(
     DEFAULT_REWARD_CONFIG
@@ -401,9 +408,11 @@ function RedeemAdminContent() {
               <TableRow>
                 <TableHead>Customer</TableHead>
                 <TableHead>Phone</TableHead>
-                <TableHead className="text-right">Points</TableHead>
+                <TableHead className="text-right">Requested</TableHead>
+                <TableHead className="text-right">Points Used</TableHead>
+                <TableHead className="text-right">Points Left</TableHead>
                 <TableHead className="text-right">₹ Value</TableHead>
-                <TableHead>Requested</TableHead>
+                <TableHead>Date</TableHead>
                 <TableHead>Status</TableHead>
                 <TableHead className="text-right">Actions</TableHead>
               </TableRow>
@@ -411,48 +420,68 @@ function RedeemAdminContent() {
             <TableBody>
               {loading ? (
                 <TableRow>
-                  <TableCell colSpan={7} className="text-center py-10 text-slate-400">
+                  <TableCell colSpan={9} className="text-center py-10 text-slate-400">
                     Loading redemption requests...
                   </TableCell>
                 </TableRow>
               ) : rows.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={7} className="text-center py-10 text-slate-400">
+                  <TableCell colSpan={9} className="text-center py-10 text-slate-400">
                     {debouncedQ
                       ? `No redemption requests match "${debouncedQ}".`
                       : "No redemption requests found."}
                   </TableCell>
                 </TableRow>
               ) : (
-                rows.map((r) => (
-                  <TableRow key={r.id}>
-                    <TableCell>
-                      <button
-                        type="button"
-                        onClick={() => setSummaryCustomerId(r.customerId)}
-                        className="font-semibold text-primary-900 hover:underline text-left"
-                      >
-                        {r.customer.name}
-                      </button>
-                      <div className="text-[11px] text-slate-400">
-                        Balance: {r.customer.rewardAccount?.pointsBalance ?? 0} pts
-                      </div>
-                    </TableCell>
-                    <TableCell className="text-xs text-slate-600">
-                      {r.customer.phone}
-                    </TableCell>
-                    <TableCell className="text-right font-semibold text-primary-900">
-                      {r.points} pts
-                    </TableCell>
-                    <TableCell className="text-right font-semibold text-emerald-700">
-                      {formatINR(r.rupeeValue)}
-                    </TableCell>
-                    <TableCell className="text-xs text-slate-500 whitespace-nowrap">
-                      {new Date(r.requestedAt).toLocaleDateString("en-IN")}
-                    </TableCell>
-                    <TableCell>
-                      <Badge variant={statusVariant(r.status)}>{r.status}</Badge>
-                    </TableCell>
+                rows.map((r) => {
+                  const usedPts = r.customerStats?.usedPoints ?? 0;
+                  const leftPts =
+                    r.customerStats?.leftPoints ??
+                    r.customer.rewardAccount?.pointsBalance ??
+                    0;
+                  return (
+                    <TableRow key={r.id}>
+                      <TableCell>
+                        <button
+                          type="button"
+                          onClick={() => setSummaryCustomerId(r.customerId)}
+                          className="font-semibold text-primary-900 hover:underline text-left"
+                        >
+                          {r.customer.name}
+                        </button>
+                        <div className="text-[11px] text-slate-400">
+                          Total Bal: {r.customer.rewardAccount?.pointsBalance ?? 0} pts
+                        </div>
+                      </TableCell>
+                      <TableCell className="text-xs text-slate-600">
+                        {r.customer.phone}
+                      </TableCell>
+                      <TableCell className="text-right font-semibold text-primary-900">
+                        {r.points} pts
+                      </TableCell>
+                      <TableCell className="text-right font-semibold text-slate-700">
+                        {usedPts} pts
+                      </TableCell>
+                      <TableCell className="text-right font-semibold text-emerald-700">
+                        {leftPts} pts
+                      </TableCell>
+                      <TableCell className="text-right font-semibold text-emerald-700">
+                        {formatINR(r.rupeeValue)}
+                      </TableCell>
+                      <TableCell className="text-xs text-slate-500 whitespace-nowrap">
+                        {new Date(r.requestedAt).toLocaleDateString("en-IN")}
+                      </TableCell>
+                      <TableCell>
+                        <Badge variant={statusVariant(r.status)}>
+                          {r.status === "FULFILLED"
+                            ? "FULFILLED (Used)"
+                            : r.status === "APPROVED"
+                            ? "APPROVED (Reserved)"
+                            : r.status === "REJECTED"
+                            ? "REJECTED (Released)"
+                            : r.status}
+                        </Badge>
+                      </TableCell>
                     <TableCell className="text-right">
                       <div className="inline-flex items-center gap-1.5">
                         <Button
@@ -502,7 +531,8 @@ function RedeemAdminContent() {
                       </div>
                     </TableCell>
                   </TableRow>
-                ))
+                );
+              })
               )}
             </TableBody>
           </Table>

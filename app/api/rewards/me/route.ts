@@ -25,7 +25,7 @@ export async function GET() {
     );
   }
 
-  const [account, lockedPoints, expiringSoon, settings, transactions, receipts, redemptions] =
+  const [account, lockedPoints, expiringSoon, settings, transactions, receipts, redemptions, redeemedAgg] =
     await Promise.all([
       recomputeRewardAccount(prisma, customer.id),
       getLockedRedemptionPoints(prisma, customer.id),
@@ -49,7 +49,13 @@ export async function GET() {
         orderBy: { requestedAt: "desc" },
         take: 50,
       }),
+      prisma.rewardTransaction.aggregate({
+        where: { customerId: customer.id, type: "REDEEM" },
+        _sum: { points: true },
+      }),
     ]);
+
+  const redeemedTotal = Math.abs(redeemedAgg._sum.points ?? 0);
 
   // Recent reviewed receipt updates (approved or rejected within last 14 days)
   const fourteenDaysAgo = new Date(Date.now() - 14 * 86_400_000);
@@ -73,6 +79,7 @@ export async function GET() {
       ...account,
       lockedPoints,
       availablePoints: Math.max(0, account.pointsBalance - lockedPoints),
+      redeemedTotal,
     },
     expiringSoon,
     settings,

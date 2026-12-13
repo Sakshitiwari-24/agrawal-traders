@@ -86,8 +86,57 @@ export async function GET(request: Request) {
         getOrCreateRewardSettings(),
       ]);
 
+    const uniqueCustIds = Array.from(new Set(redemptions.map((r) => r.customerId)));
+    const [redeemedByCustomer, lockedByCustomer, totalFulfilledAgg] =
+      await Promise.all([
+        uniqueCustIds.length
+          ? prisma.rewardTransaction.groupBy({
+              by: ["customerId"],
+              where: { customerId: { in: uniqueCustIds }, type: "REDEEM" },
+              _sum: { points: true },
+            })
+          : Promise.resolve([]),
+        uniqueCustIds.length
+          ? prisma.rewardRedemption.groupBy({
+              by: ["customerId"],
+              where: {
+                customerId: { in: uniqueCustIds },
+                status: { in: ["PENDING", "APPROVED"] },
+              },
+              _sum: { points: true },
+            })
+          : Promise.resolve([]),
+        prisma.rewardRedemption.aggregate({
+          where: { status: "FULFILLED" },
+          _sum: { points: true },
+        }),
+      ]);
+
+    const usedMap = new Map(
+      redeemedByCustomer.map((g) => [g.customerId, Math.abs(g._sum.points ?? 0)])
+    );
+    const lockedMap = new Map(
+      lockedByCustomer.map((g) => [g.customerId, Math.max(0, g._sum.points ?? 0)])
+    );
+
+    const enrichedRedemptions = redemptions.map((r) => {
+      const totalBalance = r.customer.rewardAccount?.pointsBalance ?? 0;
+      const lockedPts = lockedMap.get(r.customerId) ?? 0;
+      const leftPoints = Math.max(0, totalBalance - lockedPts);
+      const usedPoints = usedMap.get(r.customerId) ?? 0;
+      return {
+        ...r,
+        customerStats: {
+          totalBalance,
+          lockedPoints: lockedPts,
+          leftPoints,
+          usedPoints,
+        },
+      };
+    });
+
     return NextResponse.json({
-      redemptions: serializeDecimals(redemptions),
+      redemptions: serializeDecimals(enrichedRedemptions),
       pagination: {
         page,
         pageSize,
@@ -99,6 +148,7 @@ export async function GET(request: Request) {
         pendingPoints: pendingAgg._sum.points ?? 0,
         fulfilledThisMonthCount: fulfilledMonthAgg._count.id,
         fulfilledThisMonthPoints: fulfilledMonthAgg._sum.points ?? 0,
+        totalPointsUsed: totalFulfilledAgg._sum.points ?? 0,
       },
       settings,
     });

@@ -81,6 +81,7 @@ interface RewardsMePayload {
     lifetimePoints: number;
     lockedPoints?: number;
     availablePoints?: number;
+    redeemedTotal?: number;
   };
   expiringSoon: number;
   settings: {
@@ -172,6 +173,7 @@ export default function CustomerRewardsPage() {
     data.account.availablePoints ??
     Math.max(0, data.account.pointsBalance - (data.account.lockedPoints ?? 0));
   const lockedPoints = data.account.lockedPoints ?? 0;
+  const redeemedTotal = data.account.redeemedTotal ?? 0;
 
   const pointRupees =
     Math.round(
@@ -358,21 +360,43 @@ export default function CustomerRewardsPage() {
       )}
 
       {/* Summary Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <Card>
           <CardContent className="p-4 flex items-center justify-between">
             <div>
-              <p className="text-xs text-slate-500">Available Points Balance</p>
+              <p className="text-xs text-slate-500">Points Left (Available)</p>
               <p className="font-heading text-2xl font-bold text-primary-900 mt-1">
                 {availablePoints} pts
               </p>
               <p className="text-[11px] text-emerald-700 font-medium">
                 Value: {formatINR(pointRupees)}
-                {lockedPoints > 0 ? ` (${lockedPoints} pts reserved)` : ""}
+                {lockedPoints > 0 ? ` • ${lockedPoints} pts reserved` : ""}
               </p>
             </div>
             <div className="w-10 h-10 rounded-xl bg-primary-50 text-primary-800 flex items-center justify-center">
               <Award className="w-5 h-5" />
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardContent className="p-4 flex items-center justify-between">
+            <div>
+              <p className="text-xs text-slate-500">Points Used (Redeemed)</p>
+              <p className="font-heading text-2xl font-bold text-slate-800 mt-1">
+                {redeemedTotal} pts
+              </p>
+              <p className="text-[11px] text-slate-400">
+                Value:{" "}
+                {formatINR(
+                  Math.round(
+                    redeemedTotal * data.settings.pointValueInRupees * 100
+                  ) / 100
+                )}
+              </p>
+            </div>
+            <div className="w-10 h-10 rounded-xl bg-slate-100 text-slate-700 flex items-center justify-center">
+              <Gift className="w-5 h-5" />
             </div>
           </CardContent>
         </Card>
@@ -418,10 +442,18 @@ export default function CustomerRewardsPage() {
 
       {/* My Redemption Requests */}
       <Card>
-        <CardHeader>
+        <CardHeader className="flex flex-wrap items-center justify-between gap-2">
           <CardTitle>
             My Redemption Requests ({(data.redemptions || []).length})
           </CardTitle>
+          <div className="text-xs text-slate-600 flex items-center gap-3">
+            <span>
+              Used: <strong className="text-slate-900">{redeemedTotal} pts</strong>
+            </span>
+            <span>
+              Left: <strong className="text-emerald-700">{availablePoints} pts</strong>
+            </span>
+          </div>
         </CardHeader>
         <CardContent className="p-0">
           {(data.redemptions || []).length === 0 ? (
@@ -464,7 +496,15 @@ export default function CustomerRewardsPage() {
                             : "danger"
                         }
                       >
-                        {r.status}
+                        {r.status === "FULFILLED"
+                          ? "FULFILLED (Points Used)"
+                          : r.status === "APPROVED"
+                          ? "APPROVED (Reserved)"
+                          : r.status === "PENDING"
+                          ? "PENDING (Reserved)"
+                          : r.status === "REJECTED"
+                          ? "REJECTED (Released)"
+                          : "CANCELLED (Released)"}
                       </Badge>
                     </TableCell>
                     <TableCell className="text-xs text-slate-600">
