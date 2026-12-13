@@ -189,6 +189,8 @@ export function QuotationForm({
   const [selectedPickerProd, setSelectedPickerProd] =
     useState<ProductOpt | null>(null);
   const [pickerQty, setPickerQty] = useState("1");
+  const [multiBrandTarget, setMultiBrandTarget] = useState<ProductOpt | null>(null);
+  const [multiBrandSelected, setMultiBrandSelected] = useState<string[]>([]);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const qtyInputRef = useRef<HTMLInputElement>(null);
 
@@ -314,12 +316,16 @@ export function QuotationForm({
       ? Math.max(0, Number(selectedCustomerObj.dealerDiscountPercent) || 0)
       : 0;
 
-  const addProductLine = (prod: ProductOpt, qtyToAdd = 1) => {
-    const brandName = prod.brand?.name || "General";
+  const addProductLine = (
+    prod: ProductOpt,
+    qtyToAdd = 1,
+    overrideBrandName?: string
+  ) => {
+    const brandName = overrideBrandName || prod.brand?.name || "General";
     setItems((prev) => [
       ...prev,
       {
-        key: `${prod.id}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        key: `${prod.id}-${brandName}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
         productId: prod.id,
         brand: brandName,
         description: prod.name,
@@ -337,6 +343,44 @@ export function QuotationForm({
     setPickerSearch("");
     setPickerQty("1");
     searchInputRef.current?.focus();
+  };
+
+  const openMultiBrandModal = (prod: ProductOpt) => {
+    setMultiBrandTarget(prod);
+    const defaultBrand = prod.brand?.name;
+    setMultiBrandSelected(defaultBrand ? [defaultBrand] : []);
+  };
+
+  const handleAddMultiBrands = () => {
+    if (!multiBrandTarget || multiBrandSelected.length === 0) return;
+    const qty = Math.max(0.01, Number(pickerQty) || 1);
+    const prod = multiBrandTarget;
+    setItems((prev) => [
+      ...prev,
+      ...multiBrandSelected.map((bName) => ({
+        key: `${prod.id}-${bName}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        productId: prod.id,
+        brand: bName,
+        description: prod.name,
+        variant: prod.sku,
+        quantity: qty,
+        unit: prod.unit,
+        rate: prod.sellingPrice,
+        purchasePriceSnapshot: prod.purchasePrice,
+        discountPercent: activeDealerDiscountPct,
+        gstPercent: prod.gstPercent,
+        currentStock: prod.stockQty,
+      })),
+    ]);
+    toast(
+      `Added ${prod.name} for ${multiBrandSelected.length} brand(s)`,
+      "success"
+    );
+    setMultiBrandTarget(null);
+    setMultiBrandSelected([]);
+    setSelectedPickerProd(null);
+    setPickerSearch("");
+    setPickerQty("1");
   };
 
   const handleCustomerSelect = (nextId: string) => {
@@ -780,15 +824,17 @@ export function QuotationForm({
           </div>
 
           {pickerSearch.trim() && !selectedPickerProd && pickerFiltered.length > 0 && (
-            <div className="border border-slate-200 rounded-xl max-h-48 overflow-y-auto divide-y divide-slate-100 bg-slate-50">
+            <div className="border border-slate-200 rounded-xl max-h-56 overflow-y-auto divide-y divide-slate-100 bg-slate-50">
               {pickerFiltered.slice(0, 8).map((p) => (
-                <button
+                <div
                   key={p.id}
-                  type="button"
-                  onClick={() => addProductLine(p, Number(pickerQty) || 1)}
-                  className="w-full text-left px-3 py-2 hover:bg-white flex items-center justify-between gap-2 text-xs"
+                  className="px-3 py-2 hover:bg-white flex items-center justify-between gap-2 text-xs"
                 >
-                  <div>
+                  <button
+                    type="button"
+                    onClick={() => addProductLine(p, Number(pickerQty) || 1)}
+                    className="flex-1 text-left"
+                  >
                     <span className="font-semibold text-slate-900">
                       {p.name}
                     </span>{" "}
@@ -796,16 +842,25 @@ export function QuotationForm({
                     <span className="ml-2 text-primary-700 font-semibold">
                       {p.brand?.name ?? "General"}
                     </span>
-                  </div>
-                  <div className="flex items-center gap-3 shrink-0">
+                  </button>
+                  <div className="flex items-center gap-2 shrink-0">
                     <Badge variant={p.stockQty > 0 ? "info" : "danger"}>
                       Stock: {p.stockQty} {p.unit}
                     </Badge>
                     <span className="font-bold text-primary-900">
                       {formatINR(p.sellingPrice)}
                     </span>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => openMultiBrandModal(p)}
+                      title="Select multiple brands for this item"
+                    >
+                      + Multi-Brand
+                    </Button>
                   </div>
-                </button>
+                </div>
               ))}
             </div>
           )}
@@ -888,8 +943,26 @@ export function QuotationForm({
                                 updateLine(item.key, { variant: e.target.value })
                               }
                               placeholder="Size / Variant"
-                              className="text-[11px]"
+                              className="text-[11px] mb-1"
                             />
+                            <Select
+                              value={item.brand}
+                              onChange={(e) =>
+                                updateLine(item.key, { brand: e.target.value })
+                              }
+                              className="text-[11px] h-7 py-0"
+                            >
+                              <option value="General">Brand: General</option>
+                              {!brands.some((b) => b.name === item.brand) &&
+                                item.brand !== "General" && (
+                                  <option value={item.brand}>{item.brand}</option>
+                                )}
+                              {brands.map((b) => (
+                                <option key={b.id} value={b.name}>
+                                  Brand: {b.name}
+                                </option>
+                              ))}
+                            </Select>
                           </TableCell>
                           <TableCell className="text-right">
                             <Input
@@ -996,15 +1069,48 @@ export function QuotationForm({
                           <TableCell className="text-right font-bold whitespace-nowrap">
                             {formatINR(calc.lineTotal)}
                           </TableCell>
-                          <TableCell className="text-right">
-                            <Button
-                              type="button"
-                              size="sm"
-                              variant="ghost"
-                              onClick={() => removeLine(item.key)}
-                            >
-                              <Trash2 className="w-4 h-4 text-red-600" />
-                            </Button>
+                          <TableCell className="text-right whitespace-nowrap">
+                            <div className="inline-flex items-center gap-1">
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                title="Add this item for other brands"
+                                onClick={() => {
+                                  const matched = products.find(
+                                    (p) => p.id === item.productId
+                                  );
+                                  if (matched) {
+                                    openMultiBrandModal(matched);
+                                  } else {
+                                    openMultiBrandModal({
+                                      id: item.productId,
+                                      name: item.description,
+                                      sku: item.variant,
+                                      unit: item.unit,
+                                      purchasePrice: item.purchasePriceSnapshot,
+                                      sellingPrice: item.rate,
+                                      gstPercent: item.gstPercent,
+                                      stockQty: item.currentStock,
+                                      categoryId: "",
+                                      brandId: null,
+                                      category: { id: "", name: "" },
+                                      brand: { id: "", name: item.brand },
+                                    });
+                                  }
+                                }}
+                              >
+                                + Brand
+                              </Button>
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="ghost"
+                                onClick={() => removeLine(item.key)}
+                              >
+                                <Trash2 className="w-4 h-4 text-red-600" />
+                              </Button>
+                            </div>
                           </TableCell>
                         </TableRow>
                       ))}
@@ -1266,6 +1372,69 @@ export function QuotationForm({
             </Button>
           </div>
         </div>
+      </Dialog>
+
+      {/* Multi-Brand Selection Dialog for Same Item */}
+      <Dialog
+        open={Boolean(multiBrandTarget)}
+        onClose={() => setMultiBrandTarget(null)}
+        title={`Select Brands for ${multiBrandTarget?.name ?? "Item"}`}
+      >
+        {multiBrandTarget && (
+          <div className="space-y-4 text-sm">
+            <p className="text-xs text-slate-600">
+              Choose one or more brands to add <strong>{multiBrandTarget.name}</strong>{" "}
+              under separate brand sections (you can adjust each brand&apos;s rate and
+              quantity afterward).
+            </p>
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 max-h-60 overflow-y-auto p-1">
+              {brands.map((b) => {
+                const checked = multiBrandSelected.includes(b.name);
+                return (
+                  <label
+                    key={b.id}
+                    className={`flex items-center gap-2 rounded-lg border px-3 py-2 text-xs font-medium cursor-pointer transition-colors ${
+                      checked
+                        ? "border-primary-700 bg-primary-50 text-primary-900"
+                        : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                    }`}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={(e) => {
+                        if (e.target.checked) {
+                          setMultiBrandSelected((prev) => [...prev, b.name]);
+                        } else {
+                          setMultiBrandSelected((prev) =>
+                            prev.filter((n) => n !== b.name)
+                          );
+                        }
+                      }}
+                    />
+                    <span className="truncate">{b.name}</span>
+                  </label>
+                );
+              })}
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setMultiBrandTarget(null)}
+              >
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                disabled={multiBrandSelected.length === 0}
+                onClick={handleAddMultiBrands}
+              >
+                Add {multiBrandSelected.length} Brand(s)
+              </Button>
+            </div>
+          </div>
+        )}
       </Dialog>
     </div>
   );
