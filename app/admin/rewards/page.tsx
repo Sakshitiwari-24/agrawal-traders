@@ -113,6 +113,10 @@ function AdminRewardsContent() {
   const [customers, setCustomers] = useState<RegularCustomerRow[]>([]);
   const [ledger, setLedger] = useState<LedgerRow[]>([]);
   const [ledgerType, setLedgerType] = useState("ALL");
+  const [ledgerCustomerId, setLedgerCustomerId] = useState("");
+  const [ledgerViewMode, setLedgerViewMode] = useState<"customer" | "date">(
+    "customer"
+  );
 
   const [settings, setSettings] =
     useState<RewardProgramConfig>(DEFAULT_REWARD_CONFIG);
@@ -155,6 +159,7 @@ function AdminRewardsContent() {
       if (debouncedQ) rParams.set("q", debouncedQ);
       const lParams = new URLSearchParams();
       if (ledgerType !== "ALL") lParams.set("type", ledgerType);
+      if (ledgerCustomerId) lParams.set("customerId", ledgerCustomerId);
       if (debouncedQ) lParams.set("q", debouncedQ);
 
       const [rRes, lRes, sRes] = await Promise.all([
@@ -179,7 +184,7 @@ function AdminRewardsContent() {
     } finally {
       setLoading(false);
     }
-  }, [queueFilter, ledgerType, debouncedQ]);
+  }, [queueFilter, ledgerType, ledgerCustomerId, debouncedQ]);
 
   useEffect(() => {
     loadAll();
@@ -646,10 +651,46 @@ function AdminRewardsContent() {
       {tab === "ledger" && (
         <Card>
           <CardHeader className="flex flex-wrap items-center justify-between gap-2">
-            <CardTitle>Rewards Transaction Ledger</CardTitle>
+            <CardTitle>Rewards Transaction Ledger (Customer-wise)</CardTitle>
             <div className="flex flex-wrap items-center gap-2">
+              <div className="inline-flex rounded-lg border border-slate-200 p-0.5 bg-slate-50">
+                <button
+                  type="button"
+                  onClick={() => setLedgerViewMode("customer")}
+                  className={`px-2.5 py-1 text-xs font-semibold rounded-md transition-colors ${
+                    ledgerViewMode === "customer"
+                      ? "bg-white text-primary-900 shadow-sm"
+                      : "text-slate-500 hover:text-slate-800"
+                  }`}
+                >
+                  Customer-wise
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setLedgerViewMode("date")}
+                  className={`px-2.5 py-1 text-xs font-semibold rounded-md transition-colors ${
+                    ledgerViewMode === "date"
+                      ? "bg-white text-primary-900 shadow-sm"
+                      : "text-slate-500 hover:text-slate-800"
+                  }`}
+                >
+                  Date-wise
+                </button>
+              </div>
+              <Select
+                value={ledgerCustomerId}
+                onChange={(e) => setLedgerCustomerId(e.target.value)}
+                className="w-56"
+              >
+                <option value="">All Customers</option>
+                {customers.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name} ({c.phone}) — {c.rewardAccount?.pointsBalance ?? 0} pts
+                  </option>
+                ))}
+              </Select>
               <a
-                href={`/api/rewards/export?type=ledger&format=csv&ledgerType=${ledgerType}&q=${encodeURIComponent(debouncedQ)}`}
+                href={`/api/rewards/export?type=ledger&format=csv&ledgerType=${ledgerType}&customerId=${encodeURIComponent(ledgerCustomerId)}&q=${encodeURIComponent(debouncedQ)}`}
               >
                 <Button size="sm" variant="outline">
                   <Download className="w-3.5 h-3.5" /> Export CSV
@@ -658,7 +699,7 @@ function AdminRewardsContent() {
               <Select
                 value={ledgerType}
                 onChange={(e) => setLedgerType(e.target.value)}
-                className="w-44"
+                className="w-36"
               >
                 <option value="ALL">All Types</option>
                 <option value="EARN">EARN</option>
@@ -687,9 +728,107 @@ function AdminRewardsContent() {
                       colSpan={6}
                       className="text-center text-slate-400 py-8"
                     >
-                      No ledger transactions yet.
+                      No ledger transactions found.
                     </TableCell>
                   </TableRow>
+                ) : ledgerViewMode === "customer" ? (
+                  Object.values(
+                    ledger.reduce<
+                      Record<
+                        string,
+                        {
+                          customer: { id: string; name: string; phone: string };
+                          rows: LedgerRow[];
+                          netPoints: number;
+                        }
+                      >
+                    >((acc, tx) => {
+                      if (!acc[tx.customer.id]) {
+                        acc[tx.customer.id] = {
+                          customer: tx.customer,
+                          rows: [],
+                          netPoints: 0,
+                        };
+                      }
+                      acc[tx.customer.id].rows.push(tx);
+                      acc[tx.customer.id].netPoints += tx.points;
+                      return acc;
+                    }, {})
+                  )
+                    .sort((a, b) => a.customer.name.localeCompare(b.customer.name))
+                    .map((group) => (
+                      <React.Fragment key={group.customer.id}>
+                        <TableRow className="bg-slate-50/90 border-t-2 border-slate-200">
+                          <TableCell colSpan={5} className="py-2.5">
+                            <button
+                              type="button"
+                              onClick={() => setSummaryCustomerId(group.customer.id)}
+                              className="font-semibold text-primary-900 hover:underline text-sm"
+                            >
+                              {group.customer.name}
+                            </button>
+                            <span className="ml-2 text-xs text-slate-500">
+                              {group.customer.phone} • {group.rows.length} transaction(s)
+                            </span>
+                          </TableCell>
+                          <TableCell className="text-right font-bold text-sm">
+                            <span
+                              className={
+                                group.netPoints >= 0
+                                  ? "text-emerald-700"
+                                  : "text-rose-700"
+                              }
+                            >
+                              Net: {group.netPoints > 0 ? `+${group.netPoints}` : group.netPoints} pts
+                            </span>
+                          </TableCell>
+                        </TableRow>
+                        {group.rows.map((tx) => (
+                          <TableRow key={tx.id}>
+                            <TableCell className="text-xs text-slate-500 whitespace-nowrap">
+                              {new Date(tx.createdAt).toLocaleString("en-IN")}
+                            </TableCell>
+                            <TableCell className="text-xs text-slate-600">
+                              {tx.customer.name}
+                            </TableCell>
+                            <TableCell>
+                              <Badge
+                                variant={
+                                  tx.type === "EARN"
+                                    ? "success"
+                                    : tx.type === "REDEEM"
+                                    ? "info"
+                                    : tx.type === "EXPIRE"
+                                    ? "danger"
+                                    : "warning"
+                                }
+                              >
+                                {tx.type}
+                              </Badge>
+                            </TableCell>
+                            <TableCell className="text-xs text-slate-700">
+                              <div>{tx.reason}</div>
+                              {tx.expiresAt && (
+                                <div className="text-[10px] text-slate-400">
+                                  Expires:{" "}
+                                  {new Date(tx.expiresAt).toLocaleDateString("en-IN")}
+                                </div>
+                              )}
+                            </TableCell>
+                            <TableCell className="text-xs text-slate-500">
+                              {tx.createdByName || "System"}
+                            </TableCell>
+                            <TableCell
+                              className={`text-right font-bold tabular-nums ${
+                                tx.points >= 0 ? "text-emerald-700" : "text-rose-700"
+                              }`}
+                            >
+                              {tx.points > 0 ? `+${tx.points}` : tx.points}
+                            </TableCell>
+                          </TableRow>
+                        ))}
+                      </React.Fragment>
+                    ))
                 ) : (
                   ledger.map((tx) => (
                     <TableRow key={tx.id}>

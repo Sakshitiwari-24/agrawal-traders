@@ -68,6 +68,7 @@ export async function GET(request: Request) {
   const status = (searchParams.get("status") || "ALL").toUpperCase();
   const q = searchParams.get("q")?.trim() || "";
   const ledgerType = (searchParams.get("ledgerType") || "ALL").toUpperCase();
+  const customerId = searchParams.get("customerId")?.trim() || "";
 
   if (exportType === "receipts" || exportType === "zip") {
     const where: Record<string, unknown> = {};
@@ -96,7 +97,7 @@ export async function GET(request: Request) {
       include: {
         customer: { select: { id: true, name: true, phone: true } },
       },
-      orderBy: { createdAt: "desc" },
+      orderBy: [{ customer: { name: "asc" } }, { createdAt: "desc" }],
       take: exportType === "zip" ? 200 : 2000,
     });
 
@@ -177,6 +178,9 @@ export async function GET(request: Request) {
     if (["EARN", "REDEEM", "ADJUST", "EXPIRE"].includes(ledgerType)) {
       where.type = ledgerType;
     }
+    if (customerId) {
+      where.customerId = customerId;
+    }
     if (q) {
       where.customer = {
         OR: [
@@ -193,7 +197,7 @@ export async function GET(request: Request) {
         receipt: { select: { billNumber: true } },
         sale: { select: { invoiceNumber: true } },
       },
-      orderBy: { createdAt: "desc" },
+      orderBy: [{ customer: { name: "asc" } }, { createdAt: "desc" }],
       take: 3000,
     });
     const mapped = txRows.map((t) => ({
